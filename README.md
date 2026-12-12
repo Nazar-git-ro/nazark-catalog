@@ -1,0 +1,53 @@
+# Nazark Package Manager
+
+Personal, local-only custom software catalog for macOS. Uses only Python's standard library.
+
+## Install
+Unzip the archive, then in Terminal:
+
+```bash
+cd ~/Downloads/nazark-package-manager
+chmod +x install.sh
+./install.sh
+```
+
+If `nazark` is not found:
+
+```bash
+echo 'export PATH="$HOME/bin:$PATH"' >> ~/.zshrc
+source ~/.zshrc
+```
+
+Run `nazark` to open http://127.0.0.1:8765. Stop it with Ctrl+C.
+
+## Features
+- Manage your own catalog in the browser.
+- HTTPS downloads with required SHA-256 verification.
+- ZIP with exactly one `.app` bundle can be copied into `~/Applications`.
+- DMG and PKG are downloaded and verified, then opened manually in Finder.
+- CLI commands similar to a package manager: search, install, uninstall, upgrade, update, info, list and catalog.
+
+## CLI
+
+```bash
+nazark search firefox
+nazark info firefox
+nazark install firefox
+nazark upgrade firefox
+nazark uninstall firefox
+nazark list
+nazark catalog
+nazark serve
+nazark help
+```
+
+`nazark update` refreshes the catalog from an HTTPS JSON catalog URL. Set it first:
+
+```bash
+export NAZARK_CATALOG_URL="https://example.com/nazark-catalog.json"
+nazark update
+```
+
+Use official publisher URLs and checksums. A checksum confirms file integrity against the value you entered; it does not establish publisher trust. Nazark never disables Gatekeeper or runs PKG installers. The web server listens only on 127.0.0.1.
+
+Data: `~/.nazark/`. Uninstall with `rm -rf ~/.nazark ~/bin/nazark`.

@@ -1,0 +1,168 @@
+import json, os, sys, threading, webbrowser, hashlib, re, shutil, tempfile, zipfile
+from pathlib import Path
+from urllib.parse import urlparse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.request import Request, urlopen
+H=Path.home(); B=H/'.nazark'; C=B/'catalog.json'; I=B/'installed.json'; D=B/'downloads'; A=H/'Applications'
+def read(p, default):
+    try: return json.loads(p.read_text())
+    except Exception: return default
+def write(p, obj):
+    p.parent.mkdir(parents=True,exist_ok=True); t=p.with_suffix('.tmp'); t.write_text(json.dumps(obj,indent=2,ensure_ascii=False)); t.replace(p)
+def cat(): return read(C,[])
+def ins(): return read(I,[])
+def validate(p):
+    if not re.fullmatch(r'[a-z0-9][a-z0-9._-]{1,63}',p.get('id','')): raise ValueError('Некоректний ID.')
+    if not all(p.get(k) for k in ('name','version','url','sha256','type')): raise ValueError('Заповни всі обов’язкові поля.')
+    u=urlparse(p['url'])
+    if u.scheme!='https' or not u.netloc: raise ValueError('Потрібне HTTPS-посилання.')
+    if not re.fullmatch(r'[0-9a-fA-F]{64}',p['sha256']): raise ValueError('SHA-256 має містити 64 hex-символи.')
+    if p['type'] not in ('zip-app','dmg','pkg'): raise ValueError('Непідтримуваний тип.')
+def download(p):
+    validate(p); D.mkdir(parents=True,exist_ok=True); ext={'zip-app':'.zip','dmg':'.dmg','pkg':'.pkg'}[p['type']]; target=D/(p['id']+ext)
+    h=hashlib.sha256(); total=0; req=Request(p['url'],headers={'User-Agent':'NazarkPackageManager/1.0'})
+    with urlopen(req,timeout=30) as r, tempfile.NamedTemporaryFile(dir=D,delete=False) as f:
+        temp=Path(f.name)
+        try:
+            while True:
+                b=r.read(1024*1024)
+                if not b: break
+                total+=len(b)
+                if total>2*1024*1024*1024: raise ValueError('Перевищено ліміт 2 ГБ.')
+                h.update(b); f.write(b)
+        except Exception: temp.unlink(missing_ok=True); raise
+    if h.hexdigest().lower()!=p['sha256'].lower(): temp.unlink(missing_ok=True); raise ValueError('SHA-256 не збігається; файл відхилено.')
+    temp.replace(target); return target
+def install(pid):
+    p=next((x for x in cat() if x['id']==pid),None)
+    if not p: raise ValueError('Пакет не знайдено.')
+    f=download(p)
+    if p['type']!='zip-app': return {'message':f'Завантажено й перевірено: {f}. Відкрий вручну у Finder.'}
+    A.mkdir(parents=True,exist_ok=True)
+    with zipfile.ZipFile(f) as z:
+        names=z.namelist()
+        if any(Path(n).is_absolute() or '..' in Path(n).parts for n in names): raise ValueError('Небезпечні шляхи в архіві.')
+        roots=sorted({n.split('/')[0] for n in names if '.app/' in n and n.split('/')[0].endswith('.app')})
+        if len(roots)!=1: raise ValueError('ZIP має містити рівно один .app bundle.')
+        with tempfile.TemporaryDirectory(dir=B) as td:
+            z.extractall(td); src=Path(td)/roots[0]; dst=A/roots[0]
+            if dst.exists():
+                shutil.rmtree(dst)
+            shutil.copytree(src,dst,symlinks=False)
+    write(I,[x for x in ins() if x['id']!=pid]+[{'id':pid,'name':p['name'],'version':p['version'],'path':str(A/roots[0])}])
+    return {'message':f'Встановлено: {roots[0]}'}
+def remove(pid):
+    x=next((v for v in ins() if v['id']==pid),None)
+    if not x: raise ValueError('Не знайдено серед встановлених Nazark.')
+    p=Path(x['path']).resolve()
+    if A.resolve() not in p.parents or p.suffix!='.app': raise ValueError('Шлях поза дозволеною папкою.')
+    if p.exists(): shutil.rmtree(p)
+    write(I,[v for v in ins() if v['id']!=pid]); return {'message':'Програму видалено.'}
+
+def search(query=''):
+    query=query.strip().lower()
+    return [p for p in cat() if not query or any(query in str(p.get(k,'')).lower()
+            for k in ('id','name','description','type'))]
+
+def package_info(pid):
+    p=next((x for x in cat() if x['id']==pid),None)
+    if not p: raise ValueError('Пакет не знайдено.')
+    installed=next((x for x in ins() if x['id']==pid),None)
+    return {**p,'installed':bool(installed),'installed_version':installed.get('version') if installed else None}
+
+def update_catalog():
+    source=os.environ.get('NAZARK_CATALOG_URL','').strip()
+    if not source:
+        raise ValueError('Віддалений каталог не налаштовано. Встанови NAZARK_CATALOG_URL.')
+    u=urlparse(source)
+    if u.scheme!='https' or not u.netloc:
+        raise ValueError('NAZARK_CATALOG_URL має бути HTTPS-посиланням.')
+    req=Request(source,headers={'User-Agent':'NazarkPackageManager/1.0'})
+    with urlopen(req,timeout=30) as r:
+        packages=json.loads(r.read().decode('utf-8'))
+    if not isinstance(packages,list):
+        raise ValueError('Віддалений каталог має містити JSON-масив.')
+    for p in packages:
+        validate(p)
+    write(C,packages)
+    return {'message':f'Каталог оновлено: {len(packages)} пакетів.'}
+class Handler(BaseHTTPRequestHandler):
+    def out(self,o,status=200):
+        b=json.dumps(o,ensure_ascii=False).encode(); self.send_response(status); self.send_header('Content-Type','application/json; charset=utf-8'); self.send_header('Content-Length',str(len(b))); self.send_header('Cache-Control','no-store'); self.end_headers(); self.wfile.write(b)
+    def do_GET(self):
+        path=self.path.split('?')[0]
+        if path=='/api/catalog': return self.out(cat())
+        if path=='/api/installed': return self.out(ins())
+        if path in ('/','/index.html'):
+            b=(H/'.nazark/web/index.html').read_bytes(); self.send_response(200); self.send_header('Content-Type','text/html; charset=utf-8'); self.send_header('Content-Length',str(len(b))); self.end_headers(); self.wfile.write(b); return
+        self.send_error(404)
+    def do_POST(self):
+        try:
+            n=int(self.headers.get('Content-Length','0'))
+            if n>100000: return self.out({'error':'Запит завеликий.'},413)
+            d=json.loads(self.rfile.read(n) or b'{}'); path=self.path
+            if path=='/api/catalog':
+                validate(d); a=[x for x in cat() if x['id']!=d['id']]; a.append(d); write(C,a); return self.out({'ok':True})
+            if path=='/api/install': return self.out(install(d.get('id','')))
+            if path=='/api/remove': return self.out(remove(d.get('id','')))
+            if path=='/api/delete': write(C,[x for x in cat() if x['id']!=d.get('id')]); return self.out({'ok':True})
+            if path=='/api/update': return self.out(update_catalog())
+            return self.out({'error':'Невідомий маршрут.'},404)
+        except Exception as e: return self.out({'error':str(e)},400)
+    def log_message(self,*a): pass
+def serve(openit=True):
+    s=ThreadingHTTPServer(('127.0.0.1',8765),Handler); print('Nazark: http://127.0.0.1:8765 — Ctrl+C для зупинки')
+    if openit: threading.Timer(.7,lambda:webbrowser.open('http://127.0.0.1:8765')).start()
+    try: s.serve_forever()
+    except KeyboardInterrupt: pass
+    finally: s.server_close()
+def main():
+    args=sys.argv[1:] or ['web']
+    command=args[0].lower()
+    try:
+        if command in ('web','serve'):
+            serve(command=='web')
+        elif command=='list':
+            print('\n'.join(f"{x['name']} {x['version']} — {x['path']}" for x in ins()) or 'Ще нічого не встановлено.')
+        elif command=='catalog':
+            print('\n'.join(f"{x['id']}: {x['name']} {x['version']}" for x in cat()) or 'Каталог порожній.')
+        elif command=='search':
+            results=search(' '.join(args[1:]))
+            print('\n'.join(f"{x['id']}: {x['name']} {x['version']} [{x['type']}]" for x in results) or 'Нічого не знайдено.')
+        elif command=='info':
+            if len(args)<2: raise ValueError('Вкажи ID пакета: nazark info <id>')
+            p=package_info(args[1])
+            print(f"{p['id']}: {p['name']} {p['version']}")
+            print(f"Тип: {p['type']}")
+            if p.get('description'): print(p['description'])
+            print(f"Встановлено: {'так' if p['installed'] else 'ні'}")
+        elif command=='install':
+            if len(args)<2: raise ValueError('Вкажи ID пакета: nazark install <id>')
+            for pid in args[1:]: print(install(pid)['message'])
+        elif command in ('uninstall','remove'):
+            if len(args)<2: raise ValueError('Вкажи ID пакета: nazark uninstall <id>')
+            for pid in args[1:]: print(remove(pid)['message'])
+        elif command=='upgrade':
+            ids=args[1:] or [x['id'] for x in ins()]
+            if not ids:
+                print('Немає встановлених пакетів для оновлення.')
+            else:
+                for pid in ids: print(install(pid)['message'])
+        elif command=='update':
+            print(update_catalog()['message'])
+        else:
+            print('Команди:')
+            print('  nazark | nazark serve       Відкрити веб-інтерфейс')
+            print('  nazark search <запит>       Пошук у каталозі')
+            print('  nazark info <id>            Інформація про пакет')
+            print('  nazark install <id> [...]   Встановити один або кілька пакетів')
+            print('  nazark uninstall <id> [...] Видалити пакети')
+            print('  nazark upgrade [id]         Оновити пакет або всі встановлені')
+            print('  nazark update               Оновити віддалений каталог')
+            print('  nazark list                 Показати встановлене')
+            print('  nazark catalog              Показати весь каталог')
+    except (ValueError, json.JSONDecodeError, OSError) as e:
+        print(f'Помилка: {e}',file=sys.stderr)
+        return 1
+    return 0
+if __name__=='__main__': raise SystemExit(main())
