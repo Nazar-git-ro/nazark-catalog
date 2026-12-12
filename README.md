@@ -41,6 +41,8 @@ nazark serve
 nazark help
 ```
 
+DMG-файли автоматично монтуються та встановлюють єдину знайдену `.app` у вибрану папку.
+
 `nazark update` refreshes the catalog from an HTTPS JSON catalog URL. Set it first:
 
 ```bash

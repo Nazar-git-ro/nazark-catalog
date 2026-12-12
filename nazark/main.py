@@ -1,4 +1,4 @@
-import json, os, sys, threading, webbrowser, hashlib, re, shutil, tempfile, zipfile
+import json, os, sys, threading, webbrowser, hashlib, re, shutil, subprocess, tempfile, zipfile
 from pathlib import Path
 from urllib.parse import urlparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -20,36 +20,74 @@ def validate(p):
     if p['type'] not in ('zip-app','dmg','pkg'): raise ValueError('Непідтримуваний тип.')
 def download(p):
     validate(p); D.mkdir(parents=True,exist_ok=True); ext={'zip-app':'.zip','dmg':'.dmg','pkg':'.pkg'}[p['type']]; target=D/(p['id']+ext)
-    h=hashlib.sha256(); total=0; req=Request(p['url'],headers={'User-Agent':'NazarkPackageManager/1.0'})
-    with urlopen(req,timeout=30) as r, tempfile.NamedTemporaryFile(dir=D,delete=False) as f:
-        temp=Path(f.name)
-        try:
-            while True:
-                b=r.read(1024*1024)
-                if not b: break
-                total+=len(b)
-                if total>2*1024*1024*1024: raise ValueError('Перевищено ліміт 2 ГБ.')
-                h.update(b); f.write(b)
-        except Exception: temp.unlink(missing_ok=True); raise
+    h=hashlib.sha256()
+    temp=Path(tempfile.mkstemp(dir=D,prefix='.download-',suffix='.tmp')[1])
+    try:
+        subprocess.run(['curl','--fail','--location','--connect-timeout','30','--max-time','3600','--user-agent','NazarkPackageManager/1.0','--output',str(temp),p['url']],check=True)
+        if temp.stat().st_size>2*1024*1024*1024: raise ValueError('Перевищено ліміт 2 ГБ.')
+        with temp.open('rb') as f:
+            for chunk in iter(lambda:f.read(1024*1024),b''): h.update(chunk)
+    except subprocess.CalledProcessError as e:
+        temp.unlink(missing_ok=True)
+        raise ValueError('Не вдалося завантажити файл через curl.') from e
+    except Exception:
+        temp.unlink(missing_ok=True); raise
     if h.hexdigest().lower()!=p['sha256'].lower(): temp.unlink(missing_ok=True); raise ValueError('SHA-256 не збігається; файл відхилено.')
     temp.replace(target); return target
-def install(pid):
+def choose_app_location():
+    print('Куди встановлювати програму?')
+    print('  1. ~/Applications')
+    print('  2. /Applications')
+    choice=input('Вибір [1]: ').strip() or '1'
+    if choice=='2': return Path('/Applications')
+    if choice!='1': raise ValueError('Невірний вибір папки.')
+    return Path.home()/'Applications'
+
+def install(pid, location=None):
     p=next((x for x in cat() if x['id']==pid),None)
     if not p: raise ValueError('Пакет не знайдено.')
     f=download(p)
-    if p['type']!='zip-app': return {'message':f'Завантажено й перевірено: {f}. Відкрий вручну у Finder.'}
-    A.mkdir(parents=True,exist_ok=True)
-    with zipfile.ZipFile(f) as z:
-        names=z.namelist()
-        if any(Path(n).is_absolute() or '..' in Path(n).parts for n in names): raise ValueError('Небезпечні шляхи в архіві.')
-        roots=sorted({n.split('/')[0] for n in names if '.app/' in n and n.split('/')[0].endswith('.app')})
-        if len(roots)!=1: raise ValueError('ZIP має містити рівно один .app bundle.')
-        with tempfile.TemporaryDirectory(dir=B) as td:
-            z.extractall(td); src=Path(td)/roots[0]; dst=A/roots[0]
-            if dst.exists():
-                shutil.rmtree(dst)
-            shutil.copytree(src,dst,symlinks=False)
-    write(I,[x for x in ins() if x['id']!=pid]+[{'id':pid,'name':p['name'],'version':p['version'],'path':str(A/roots[0])}])
+    target_location=location or choose_app_location()
+    target_location.mkdir(parents=True,exist_ok=True)
+    roots=[]
+    source=None
+    if p['type']=='zip-app':
+        with zipfile.ZipFile(f) as z:
+            names=z.namelist()
+            if any(Path(n).is_absolute() or '..' in Path(n).parts for n in names): raise ValueError('Небезпечні шляхи в архіві.')
+            roots=sorted({n.split('/')[0] for n in names if '.app/' in n and n.split('/')[0].endswith('.app')})
+            if len(roots)!=1: raise ValueError('ZIP має містити рівно один .app bundle.')
+            td=tempfile.TemporaryDirectory(dir=B)
+            z.extractall(td.name)
+            source=Path(td.name)/roots[0]
+            dst=target_location/roots[0]
+    elif p['type']=='dmg':
+        result=subprocess.run(['hdiutil','attach','-nobrowse','-readonly','-plist',str(f)],capture_output=True,text=True,check=True)
+        import plistlib
+        mounted=plistlib.loads(result.stdout.encode())
+        mount_points=[Path(x['mount-point']) for x in mounted.get('system-entities',[]) if x.get('mount-point')]
+        apps=[]
+        for mount in mount_points:
+            apps.extend(mount.rglob('*.app'))
+            apps.extend(mount.glob('*.app'))
+        apps=sorted(set(apps),key=str)
+        if len(apps)!=1:
+            raise ValueError(f'DMG має містити рівно одну програму .app; знайдено: {len(apps)}.')
+        source=apps[0]
+        roots=[source.name]
+        dst=target_location/source.name
+        td=None
+    else:
+        return {'message':f'Завантажено й перевірено: {f}. Відкрий вручну у Finder.'}
+    try:
+        if dst.exists(): shutil.rmtree(dst)
+        shutil.copytree(source,dst,symlinks=False)
+    finally:
+        if p['type']=='dmg':
+            for mount in mount_points:
+                subprocess.run(['hdiutil','detach',str(mount),'-quiet'],capture_output=True)
+        if 'td' in locals() and td is not None: td.cleanup()
+    write(I,[x for x in ins() if x['id']!=pid]+[{'id':pid,'name':p['name'],'version':p['version'],'path':str(dst)}])
     return {'message':f'Встановлено: {roots[0]}'}
 def remove(pid):
     x=next((v for v in ins() if v['id']==pid),None)
@@ -71,15 +109,17 @@ def package_info(pid):
     return {**p,'installed':bool(installed),'installed_version':installed.get('version') if installed else None}
 
 def update_catalog():
-    source=os.environ.get('NAZARK_CATALOG_URL','').strip()
-    if not source:
-        raise ValueError('Віддалений каталог не налаштовано. Встанови NAZARK_CATALOG_URL.')
+    source=os.environ.get(
+        'NAZARK_CATALOG_URL',
+        'https://raw.githubusercontent.com/Nazar-git-ro/nazark-catalog/main/catalog/catalog.json'
+    ).strip()
     u=urlparse(source)
     if u.scheme!='https' or not u.netloc:
         raise ValueError('NAZARK_CATALOG_URL має бути HTTPS-посиланням.')
-    req=Request(source,headers={'User-Agent':'NazarkPackageManager/1.0'})
-    with urlopen(req,timeout=30) as r:
-        packages=json.loads(r.read().decode('utf-8'))
+    result=subprocess.run(['curl','--fail','--location','--silent','--show-error','--connect-timeout','30','--max-time','60','--user-agent','NazarkPackageManager/1.0','--output','-',source],capture_output=True)
+    if result.returncode!=0:
+        raise ValueError('Не вдалося завантажити віддалений каталог.')
+    packages=json.loads(result.stdout.decode('utf-8'))
     if not isinstance(packages,list):
         raise ValueError('Віддалений каталог має містити JSON-масив.')
     for p in packages:
@@ -103,7 +143,9 @@ class Handler(BaseHTTPRequestHandler):
             d=json.loads(self.rfile.read(n) or b'{}'); path=self.path
             if path=='/api/catalog':
                 validate(d); a=[x for x in cat() if x['id']!=d['id']]; a.append(d); write(C,a); return self.out({'ok':True})
-            if path=='/api/install': return self.out(install(d.get('id','')))
+            if path=='/api/install':
+                location=Path(d['location']).expanduser() if d.get('location') else A
+                return self.out(install(d.get('id',''),location))
             if path=='/api/remove': return self.out(remove(d.get('id','')))
             if path=='/api/delete': write(C,[x for x in cat() if x['id']!=d.get('id')]); return self.out({'ok':True})
             if path=='/api/update': return self.out(update_catalog())
