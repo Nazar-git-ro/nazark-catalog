@@ -82,6 +82,22 @@ def choose_app_location():
     if choice!='1': raise ValueError('Невірний вибір папки.')
     return Path.home()/'Applications'
 
+def find_app_bundles(roots, package):
+    candidates={app for root in roots for app in root.rglob('*.app') if app.is_dir()}
+    top_level=[
+        app for app in candidates
+        if not any(parent in candidates for parent in app.parents if parent!=app)
+    ]
+    if len(top_level)<=1:
+        return top_level
+    terms=[package.get('id',''),package.get('name','')]
+    normalized=lambda value: re.sub(r'[^a-z0-9]','',value.lower())
+    matches=[
+        app for app in top_level
+        if any(normalized(term) and normalized(term) in normalized(app.stem) for term in terms)
+    ]
+    return matches if len(matches)==1 else top_level
+
 def install(pid, location=None):
     pid=resolve_pid(pid)
     p=next((x for x in cat() if x['id']==pid),None)
@@ -106,13 +122,13 @@ def install(pid, location=None):
         import plistlib
         mounted=plistlib.loads(result.stdout.encode())
         mount_points=[Path(x['mount-point']) for x in mounted.get('system-entities',[]) if x.get('mount-point')]
-        apps=[]
-        for mount in mount_points:
-            apps.extend(mount.rglob('*.app'))
-            apps.extend(mount.glob('*.app'))
-        apps=sorted(set(apps),key=str)
+        apps=sorted(find_app_bundles(mount_points,p),key=str)
         if len(apps)!=1:
-            raise ValueError(f'DMG має містити рівно одну програму .app; знайдено: {len(apps)}.')
+            names=', '.join(app.name for app in apps)
+            raise ValueError(
+                f'Не вдалося однозначно вибрати програму з DMG: знайдено {len(apps)} '
+                f'верхньорівневих .app ({names or "жодної"}).'
+            )
         source=apps[0]
         roots=[source.name]
         dst=target_location/source.name
