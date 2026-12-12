@@ -11,6 +11,17 @@ def write(p, obj):
     p.parent.mkdir(parents=True,exist_ok=True); t=p.with_suffix('.tmp'); t.write_text(json.dumps(obj,indent=2,ensure_ascii=False)); t.replace(p)
 def cat(): return read(C,[])
 def ins(): return read(I,[])
+def resolve_pid(value):
+    value=value.strip().lower()
+    for p in cat():
+        if p.get('id','').lower()==value:
+            return p['id']
+    matches=[p for p in cat() if p.get('name','').strip().lower()==value]
+    if len(matches)==1:
+        return matches[0]['id']
+    if len(matches)>1:
+        raise ValueError('Знайдено кілька пакетів з такою назвою. Вкажи ID.')
+    raise ValueError('Пакет не знайдено.')
 def validate(p):
     if not re.fullmatch(r'[a-z0-9][a-z0-9._-]{1,63}',p.get('id','')): raise ValueError('Некоректний ID.')
     if not all(p.get(k) for k in ('name','version','url','sha256','type')): raise ValueError('Заповни всі обов’язкові поля.')
@@ -44,6 +55,7 @@ def choose_app_location():
     return Path.home()/'Applications'
 
 def install(pid, location=None):
+    pid=resolve_pid(pid)
     p=next((x for x in cat() if x['id']==pid),None)
     if not p: raise ValueError('Пакет не знайдено.')
     f=download(p)
@@ -90,6 +102,7 @@ def install(pid, location=None):
     write(I,[x for x in ins() if x['id']!=pid]+[{'id':pid,'name':p['name'],'version':p['version'],'path':str(dst)}])
     return {'message':f'Встановлено: {roots[0]}'}
 def remove(pid):
+    pid=resolve_pid(pid)
     x=next((v for v in ins() if v['id']==pid),None)
     if not x: raise ValueError('Не знайдено серед встановлених Nazark.')
     p=Path(x['path']).resolve()
@@ -103,6 +116,7 @@ def search(query=''):
             for k in ('id','name','description','type'))]
 
 def package_info(pid):
+    pid=resolve_pid(pid)
     p=next((x for x in cat() if x['id']==pid),None)
     if not p: raise ValueError('Пакет не знайдено.')
     installed=next((x for x in ins() if x['id']==pid),None)
