@@ -11,6 +11,20 @@ chmod +x install.sh
 ./install.sh
 ```
 
+## Встановлення однією командою на чистому Mac
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Nazar-git-ro/nazark-catalog/main/install.sh | bash -s -- <id>
+```
+
+Наприклад:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Nazar-git-ro/nazark-catalog/main/install.sh | bash -s -- firefox
+```
+
+Ця команда автоматично завантажує менеджер, додає `~/bin`, завантажує каталог і встановлює пакет за ID.
+
 If `nazark` is not found:
 
 ```bash
