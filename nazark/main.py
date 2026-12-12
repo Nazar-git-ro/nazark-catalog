@@ -193,8 +193,12 @@ def main():
         elif command=='update':
             print(update_catalog()['message'])
         else:
+            if len(args)==1 and re.fullmatch(r'[a-z0-9][a-z0-9._-]{1,63}',command):
+                print(install(command)['message'])
+                return 0
             print('Команди:')
             print('  nazark | nazark serve       Відкрити веб-інтерфейс')
+            print('  nazark <id>                 Встановити пакет однією командою')
             print('  nazark search <запит>       Пошук у каталозі')
             print('  nazark info <id>            Інформація про пакет')
             print('  nazark install <id> [...]   Встановити один або кілька пакетів')

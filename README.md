@@ -30,6 +30,7 @@ Run `nazark` to open http://127.0.0.1:8765. Stop it with Ctrl+C.
 ## CLI
 
 ```bash
+nazark firefox
 nazark search firefox
 nazark info firefox
 nazark install firefox
