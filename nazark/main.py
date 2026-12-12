@@ -46,21 +46,32 @@ def validate(p):
     if u.scheme!='https' or not u.netloc: raise ValueError('Потрібне HTTPS-посилання.')
     if not re.fullmatch(r'[0-9a-fA-F]{64}',p['sha256']): raise ValueError('SHA-256 має містити 64 hex-символи.')
     if p['type'] not in ('zip-app','dmg','pkg'): raise ValueError('Непідтримуваний тип.')
+def fetch_to_file(url,temp):
+    subprocess.run([
+        'curl','--fail','--location','--connect-timeout','30','--max-time','3600',
+        '--user-agent','NazarkPackageManager/1.0','--output',str(temp),url
+    ],check=True)
+    if temp.stat().st_size>2*1024*1024*1024:
+        raise ValueError('Перевищено ліміт 2 ГБ.')
+    h=hashlib.sha256()
+    with temp.open('rb') as f:
+        for chunk in iter(lambda:f.read(1024*1024),b''): h.update(chunk)
+    return h.hexdigest()
 def download(p):
     validate(p); D.mkdir(parents=True,exist_ok=True); ext={'zip-app':'.zip','dmg':'.dmg','pkg':'.pkg'}[p['type']]; target=D/(p['id']+ext)
-    h=hashlib.sha256()
-    temp=Path(tempfile.mkstemp(dir=D,prefix='.download-',suffix='.tmp')[1])
+    fd,temp_name=tempfile.mkstemp(dir=D,prefix='.download-',suffix='.tmp')
+    os.close(fd)
+    temp=Path(temp_name)
     try:
-        subprocess.run(['curl','--fail','--location','--connect-timeout','30','--max-time','3600','--user-agent','NazarkPackageManager/1.0','--output',str(temp),p['url']],check=True)
-        if temp.stat().st_size>2*1024*1024*1024: raise ValueError('Перевищено ліміт 2 ГБ.')
-        with temp.open('rb') as f:
-            for chunk in iter(lambda:f.read(1024*1024),b''): h.update(chunk)
+        actual=fetch_to_file(p['url'],temp)
     except subprocess.CalledProcessError as e:
         temp.unlink(missing_ok=True)
         raise ValueError('Не вдалося завантажити файл через curl.') from e
     except Exception:
         temp.unlink(missing_ok=True); raise
-    if h.hexdigest().lower()!=p['sha256'].lower(): temp.unlink(missing_ok=True); raise ValueError('SHA-256 не збігається; файл відхилено.')
+    if actual.lower()!=p['sha256'].lower():
+        temp.unlink(missing_ok=True)
+        raise ValueError(f"SHA-256 не збігається; файл відхилено. Очікувалось: {p['sha256'].lower()}, отримано: {actual}. Перерахуй SHA-256 і перевір, що посилання веде на незмінний файл.")
     temp.replace(target); return target
 def choose_app_location():
     print('Куди встановлювати програму?')
@@ -203,14 +214,13 @@ class Handler(BaseHTTPRequestHandler):
                 if not is_admin(self): return self.out({'error':'Потрібна авторизація адміністратора.'},401)
                 u=urlparse(d.get('url',''))
                 if u.scheme!='https' or not u.netloc: return self.out({'error':'Потрібне HTTPS-посилання.'},400)
-                with tempfile.NamedTemporaryFile(dir=B,delete=False) as f:
-                    temp=Path(f.name)
+                B.mkdir(parents=True,exist_ok=True)
+                fd,temp_name=tempfile.mkstemp(dir=B,prefix='.checksum-',suffix='.tmp')
+                os.close(fd)
+                temp=Path(temp_name)
                 try:
-                    subprocess.run(['curl','--fail','--location','--connect-timeout','30','--max-time','3600','--output',str(temp),d['url']],check=True)
-                    h=hashlib.sha256()
-                    with temp.open('rb') as f:
-                        for chunk in iter(lambda:f.read(1024*1024),b''): h.update(chunk)
-                    return self.out({'sha256':h.hexdigest(),'bytes':temp.stat().st_size})
+                    digest=fetch_to_file(d['url'],temp)
+                    return self.out({'sha256':digest,'bytes':temp.stat().st_size})
                 except Exception as e:
                     return self.out({'error':f'Не вдалося завантажити файл: {e}'},400)
                 finally:
