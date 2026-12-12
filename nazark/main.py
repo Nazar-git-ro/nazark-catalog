@@ -1,6 +1,6 @@
 import json, os, sys, threading, webbrowser, hashlib, re, secrets, shutil, socket, subprocess, tempfile, zipfile
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.request import Request, urlopen
 H=Path.home(); B=H/'.nazark'; C=B/'catalog.json'; I=B/'installed.json'; D=B/'downloads'; A=H/'Applications'
@@ -57,12 +57,16 @@ def fetch_to_file(url,temp):
     with temp.open('rb') as f:
         for chunk in iter(lambda:f.read(1024*1024),b''): h.update(chunk)
     return h.hexdigest()
-def download(p):
+def report_progress(progress,stage,message):
+    if progress:
+        progress(stage,message)
+def download(p,progress=None):
     validate(p); D.mkdir(parents=True,exist_ok=True); ext={'zip-app':'.zip','dmg':'.dmg','pkg':'.pkg'}[p['type']]; target=D/(p['id']+ext)
     fd,temp_name=tempfile.mkstemp(dir=D,prefix='.download-',suffix='.tmp')
     os.close(fd)
     temp=Path(temp_name)
     try:
+        report_progress(progress,'download','Завантажую інсталятор…')
         actual=fetch_to_file(p['url'],temp)
     except subprocess.CalledProcessError as e:
         temp.unlink(missing_ok=True)
@@ -72,6 +76,7 @@ def download(p):
     if actual.lower()!=p['sha256'].lower():
         temp.unlink(missing_ok=True)
         raise ValueError(f"SHA-256 не збігається; файл відхилено. Очікувалось: {p['sha256'].lower()}, отримано: {actual}. Перерахуй SHA-256 і перевір, що посилання веде на незмінний файл.")
+    report_progress(progress,'verified','Файл перевірено. Готую встановлення…')
     temp.replace(target); return target
 def choose_app_location():
     print('Куди встановлювати програму?')
@@ -98,59 +103,178 @@ def find_app_bundles(roots, package):
     ]
     return matches if len(matches)==1 else top_level
 
-def install(pid, location=None):
+def normalize_install_location(location):
+    allowed=(Path.home()/'Applications',Path('/Applications'))
+    if location is None:
+        location=choose_app_location()
+    if isinstance(location,str):
+        if location=='~/Applications':
+            location=allowed[0]
+        else:
+            location=Path(location).expanduser()
+    if not isinstance(location,Path):
+        raise ValueError('Некоректна папка встановлення.')
+    target=location.expanduser().resolve()
+    if target not in {p.resolve() for p in allowed}:
+        raise ValueError('Можна встановлювати лише в ~/Applications або /Applications.')
+    return target
+
+def install_bundle(source,destination):
+    destination.parent.mkdir(parents=True,exist_ok=True)
+    work=Path(tempfile.mkdtemp(prefix='.nazark-install-',dir=destination.parent))
+    staged=work/source.name
+    backup=work/'previous-install'
+    moved_old=False
+    try:
+        shutil.copytree(source,staged,symlinks=True)
+        if destination.exists() or destination.is_symlink():
+            os.replace(destination,backup)
+            moved_old=True
+        os.replace(staged,destination)
+    except Exception as original_error:
+        if moved_old and backup.exists() and not destination.exists():
+            try:
+                os.replace(backup,destination)
+            except OSError as restore_error:
+                raise RuntimeError(
+                    f'{original_error}; попередню програму збережено в {backup}, '
+                    f'але не вдалося повернути її на місце: {restore_error}'
+                ) from original_error
+        try:
+            shutil.rmtree(work)
+        except OSError as cleanup_error:
+            raise RuntimeError(
+                f'{original_error}; не вдалося очистити тимчасові файли: {cleanup_error}'
+            ) from original_error
+        raise
+    return work,backup if moved_old else None
+
+def remove_path(path):
+    if path.is_symlink() or path.is_file():
+        path.unlink()
+    elif path.exists():
+        shutil.rmtree(path)
+
+INSTALL_LOCKS={}
+INSTALL_LOCKS_LOCK=threading.Lock()
+INSTALL_STATE_LOCK=threading.Lock()
+def install_lock(destination):
+    key=str(destination.resolve())
+    with INSTALL_LOCKS_LOCK:
+        return INSTALL_LOCKS.setdefault(key,threading.Lock())
+
+def install(pid, location=None, progress=None):
     pid=resolve_pid(pid)
     p=next((x for x in cat() if x['id']==pid),None)
     if not p: raise ValueError('Пакет не знайдено.')
-    f=download(p)
-    target_location=location or choose_app_location()
+    target_location=normalize_install_location(location)
+    f=download(p,progress)
     target_location.mkdir(parents=True,exist_ok=True)
-    roots=[]
-    source=None
-    if p['type']=='zip-app':
-        with zipfile.ZipFile(f) as z:
-            names=z.namelist()
-            if any(Path(n).is_absolute() or '..' in Path(n).parts for n in names): raise ValueError('Небезпечні шляхи в архіві.')
-            roots=sorted({n.split('/')[0] for n in names if '.app/' in n and n.split('/')[0].endswith('.app')})
-            if len(roots)!=1: raise ValueError('ZIP має містити рівно один .app bundle.')
-            td=tempfile.TemporaryDirectory(dir=B)
-            z.extractall(td.name)
-            source=Path(td.name)/roots[0]
-            dst=target_location/roots[0]
-    elif p['type']=='dmg':
-        result=subprocess.run(['hdiutil','attach','-nobrowse','-readonly','-plist',str(f)],capture_output=True,text=True,check=True)
-        import plistlib
-        mounted=plistlib.loads(result.stdout.encode())
-        mount_points=[Path(x['mount-point']) for x in mounted.get('system-entities',[]) if x.get('mount-point')]
-        apps=sorted(find_app_bundles(mount_points,p),key=str)
-        if len(apps)!=1:
-            names=', '.join(app.name for app in apps)
-            raise ValueError(
-                f'Не вдалося однозначно вибрати програму з DMG: знайдено {len(apps)} '
-                f'верхньорівневих .app ({names or "жодної"}).'
-            )
-        source=apps[0]
-        roots=[source.name]
-        dst=target_location/source.name
-        td=None
-    else:
-        return {'message':f'Завантажено й перевірено: {f}. Відкрий вручну у Finder.'}
+    mount_points=[]
+    temp_dir=None
     try:
-        if dst.exists(): shutil.rmtree(dst)
-        shutil.copytree(source,dst,symlinks=False)
+        if p['type']=='zip-app':
+            report_progress(progress,'prepare','Розпаковую ZIP…')
+            with zipfile.ZipFile(f) as z:
+                names=z.namelist()
+                if any(Path(n).is_absolute() or '..' in Path(n).parts for n in names): raise ValueError('Небезпечні шляхи в архіві.')
+                roots=sorted({n.split('/')[0] for n in names if '.app/' in n and n.split('/')[0].endswith('.app')})
+                if len(roots)!=1: raise ValueError('ZIP має містити рівно один .app bundle.')
+                temp_dir=tempfile.TemporaryDirectory(dir=B)
+                z.extractall(temp_dir.name)
+                source=Path(temp_dir.name)/roots[0]
+        elif p['type']=='dmg':
+            report_progress(progress,'prepare','Відкриваю образ DMG…')
+            result=subprocess.run(['hdiutil','attach','-nobrowse','-readonly','-plist',str(f)],capture_output=True,text=True,check=True)
+            import plistlib
+            mounted=plistlib.loads(result.stdout.encode())
+            mount_points=[Path(x['mount-point']) for x in mounted.get('system-entities',[]) if x.get('mount-point')]
+            apps=sorted(find_app_bundles(mount_points,p),key=str)
+            if len(apps)!=1:
+                names=', '.join(app.name for app in apps)
+                raise ValueError(f'Не вдалося однозначно вибрати .app у DMG: знайдено {len(apps)} ({names or "жодної"}).')
+            source=apps[0]
+        else:
+            return {'message':f'Завантажено й перевірено: {f}. Відкрий вручну у Finder.'}
+        destination=target_location/source.name
+        report_progress(progress,'install','Встановлюю програму…')
+        with install_lock(destination):
+            existing=next((x for x in ins() if x.get('id')==pid),None)
+            tracked_path=Path(existing['path']).resolve() if existing and existing.get('path') else None
+            if (destination.exists() or destination.is_symlink()) and tracked_path!=destination.resolve():
+                raise ValueError(
+                    f'{source.name} вже існує в {target_location}, але не зареєстрована як ця програма. '
+                    'Nazark не замінить її автоматично.'
+                )
+            work,backup=install_bundle(source,destination)
+            try:
+                with INSTALL_STATE_LOCK:
+                    write(I,[x for x in ins() if x['id']!=pid]+[{'id':pid,'name':p['name'],'version':p['version'],'path':str(destination)}])
+            except Exception as write_error:
+                try:
+                    remove_path(destination)
+                    if backup and backup.exists(): os.replace(backup,destination)
+                    shutil.rmtree(work)
+                except Exception as rollback_error:
+                    raise RuntimeError(
+                        f'{write_error}; відкат не завершився ({rollback_error}). '
+                        f'Резервна копія: {backup if backup else "відсутня"}'
+                    ) from write_error
+                raise
+            warning=None
+            try:
+                if backup and backup.exists(): remove_path(backup)
+                shutil.rmtree(work)
+            except OSError as cleanup_error:
+                warning=f'Попередню версію або тимчасові файли не вдалося прибрати: {cleanup_error}'
     finally:
-        if p['type']=='dmg':
-            for mount in mount_points:
-                subprocess.run(['hdiutil','detach',str(mount),'-quiet'],capture_output=True)
-        if 'td' in locals() and td is not None: td.cleanup()
-    write(I,[x for x in ins() if x['id']!=pid]+[{'id':pid,'name':p['name'],'version':p['version'],'path':str(dst)}])
-    return {'message':f'Встановлено: {roots[0]}'}
+        for mount in mount_points:
+            subprocess.run(['hdiutil','detach',str(mount),'-quiet'],capture_output=True)
+        if temp_dir is not None: temp_dir.cleanup()
+    report_progress(progress,'done','Встановлення завершено.')
+    message=f'Встановлено: {source.name}'
+    if warning: message+=f' {warning}'
+    return {'message':message}
+
+INSTALL_JOBS={}
+INSTALL_JOBS_LOCK=threading.Lock()
+def start_install_job(pid,location):
+    pid=resolve_pid(pid)
+    location=normalize_install_location(location or '~/Applications')
+    job_id=secrets.token_urlsafe(18)
+    job={'state':'running','stage':'starting','message':'Готую встановлення…'}
+    with INSTALL_JOBS_LOCK:
+        completed=[key for key,value in INSTALL_JOBS.items() if value['state']!='running']
+        while len(INSTALL_JOBS)>=64 and completed:
+            del INSTALL_JOBS[completed.pop(0)]
+        if len(INSTALL_JOBS)>=64:
+            raise ValueError('Забагато одночасних встановлень. Спробуй пізніше.')
+        INSTALL_JOBS[job_id]=job
+    def update(stage,message):
+        with INSTALL_JOBS_LOCK:
+            current=INSTALL_JOBS.get(job_id)
+            if current: current.update(stage=stage,message=message)
+    def run():
+        try:
+            result=install(pid,location,update)
+            update('done',result['message'])
+            with INSTALL_JOBS_LOCK: job['state']='success'
+        except Exception as e:
+            update('error',str(e))
+            with INSTALL_JOBS_LOCK: job['state']='error'
+    threading.Thread(target=run,daemon=True).start()
+    return job_id
+
+def install_progress(stage,message):
+    print(f'[{stage}] {message}',flush=True)
+
 def remove(pid):
     pid=resolve_pid(pid)
     x=next((v for v in ins() if v['id']==pid),None)
     if not x: raise ValueError('Не знайдено серед встановлених Nazark.')
     p=Path(x['path']).resolve()
-    if A.resolve() not in p.parents or p.suffix!='.app': raise ValueError('Шлях поза дозволеною папкою.')
+    if not any(root.resolve() in p.parents for root in (A,Path('/Applications'))) or p.suffix!='.app':
+        raise ValueError('Шлях поза дозволеною папкою.')
     if p.exists(): shutil.rmtree(p)
     write(I,[v for v in ins() if v['id']!=pid]); return {'message':'Програму видалено.'}
 
@@ -191,6 +315,12 @@ class Handler(BaseHTTPRequestHandler):
         path=self.path.split('?')[0]
         if path=='/api/catalog': return self.out(cat())
         if path=='/api/installed': return self.out(ins())
+        if path=='/api/install-status':
+            job_id=parse_qs(urlparse(self.path).query).get('id',[''])[0]
+            with INSTALL_JOBS_LOCK:
+                job=INSTALL_JOBS.get(job_id)
+                if job: job=job.copy()
+            return self.out(job or {'error':'Завдання встановлення не знайдено.'},200 if job else 404)
         if path in ('/','/index.html'):
             b=(H/'.nazark/web/index.html').read_bytes(); self.send_response(200); self.send_header('Content-Type','text/html; charset=utf-8'); self.send_header('Content-Length',str(len(b))); self.end_headers(); self.wfile.write(b); return
         self.send_error(404)
@@ -218,8 +348,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not is_admin(self): return self.out({'error':'Потрібна авторизація адміністратора.'},401)
                 validate(d); a=[x for x in cat() if x['id']!=d['id']]; a.append(d); write(C,a); return self.out({'ok':True})
             if path=='/api/install':
-                location=Path(d['location']).expanduser() if d.get('location') else A
-                return self.out(install(d.get('id',''),location))
+                job_id=start_install_job(d.get('id',''),d.get('location'))
+                return self.out({'job_id':job_id},202)
             if path=='/api/remove':
                 if not is_admin(self): return self.out({'error':'Потрібна авторизація адміністратора.'},401)
                 return self.out(remove(d.get('id','')))
@@ -305,7 +435,7 @@ def main():
             print(f"Встановлено: {'так' if p['installed'] else 'ні'}")
         elif command=='install':
             if len(args)<2: raise ValueError('Вкажи ID пакета: nazark install <id>')
-            for pid in args[1:]: print(install(pid)['message'])
+            for pid in args[1:]: print(install(pid,progress=install_progress)['message'])
         elif command in ('uninstall','remove'):
             if len(args)<2: raise ValueError('Вкажи ID пакета: nazark uninstall <id>')
             for pid in args[1:]: print(remove(pid)['message'])
@@ -314,12 +444,12 @@ def main():
             if not ids:
                 print('Немає встановлених пакетів для оновлення.')
             else:
-                for pid in ids: print(install(pid)['message'])
+                for pid in ids: print(install(pid,progress=install_progress)['message'])
         elif command=='update':
             print(update_catalog()['message'])
         else:
             if len(args)==1 and re.fullmatch(r'[a-z0-9][a-z0-9._-]{1,63}',command):
-                print(install(command)['message'])
+                print(install(command,progress=install_progress)['message'])
                 return 0
             print('Команди:')
             print('  nazark | nazark serve       Відкрити веб-інтерфейс')
