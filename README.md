@@ -67,6 +67,8 @@ nazark help
 NAZARK_ADMIN_PASSWORD="мій-секретний-пароль" nazark
 ```
 
+У веб-каталозі показуються команда встановлення Nazark і команда `nazark <id>` для кожного пакета. Для встановлення без терміналу на картці пакета є кнопка «Встановити з сайту».
+
 DMG-файли автоматично монтуються та встановлюють єдину знайдену `.app` у вибрану папку.
 
 `nazark update` refreshes the catalog from an HTTPS JSON catalog URL. Set it first:
