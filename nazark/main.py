@@ -1,6 +1,6 @@
 import json, os, sys, threading, webbrowser, hashlib, re, secrets, shutil, socket, subprocess, tempfile, zipfile
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import urlparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.request import Request, urlopen
 H=Path.home(); B=H/'.nazark'; C=B/'catalog.json'; I=B/'installed.json'; D=B/'downloads'; A=H/'Applications'
@@ -236,35 +236,6 @@ def install(pid, location=None, progress=None):
     if warning: message+=f' {warning}'
     return {'message':message}
 
-INSTALL_JOBS={}
-INSTALL_JOBS_LOCK=threading.Lock()
-def start_install_job(pid,location):
-    pid=resolve_pid(pid)
-    location=normalize_install_location(location or '~/Applications')
-    job_id=secrets.token_urlsafe(18)
-    job={'state':'running','stage':'starting','message':'Готую встановлення…'}
-    with INSTALL_JOBS_LOCK:
-        completed=[key for key,value in INSTALL_JOBS.items() if value['state']!='running']
-        while len(INSTALL_JOBS)>=64 and completed:
-            del INSTALL_JOBS[completed.pop(0)]
-        if len(INSTALL_JOBS)>=64:
-            raise ValueError('Забагато одночасних встановлень. Спробуй пізніше.')
-        INSTALL_JOBS[job_id]=job
-    def update(stage,message):
-        with INSTALL_JOBS_LOCK:
-            current=INSTALL_JOBS.get(job_id)
-            if current: current.update(stage=stage,message=message)
-    def run():
-        try:
-            result=install(pid,location,update)
-            update('done',result['message'])
-            with INSTALL_JOBS_LOCK: job['state']='success'
-        except Exception as e:
-            update('error',str(e))
-            with INSTALL_JOBS_LOCK: job['state']='error'
-    threading.Thread(target=run,daemon=True).start()
-    return job_id
-
 def install_progress(stage,message):
     print(f'[{stage}] {message}',flush=True)
 
@@ -315,12 +286,6 @@ class Handler(BaseHTTPRequestHandler):
         path=self.path.split('?')[0]
         if path=='/api/catalog': return self.out(cat())
         if path=='/api/installed': return self.out(ins())
-        if path=='/api/install-status':
-            job_id=parse_qs(urlparse(self.path).query).get('id',[''])[0]
-            with INSTALL_JOBS_LOCK:
-                job=INSTALL_JOBS.get(job_id)
-                if job: job=job.copy()
-            return self.out(job or {'error':'Завдання встановлення не знайдено.'},200 if job else 404)
         if path in ('/','/index.html'):
             b=(H/'.nazark/web/index.html').read_bytes(); self.send_response(200); self.send_header('Content-Type','text/html; charset=utf-8'); self.send_header('Content-Length',str(len(b))); self.end_headers(); self.wfile.write(b); return
         self.send_error(404)
@@ -347,9 +312,6 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/catalog':
                 if not is_admin(self): return self.out({'error':'Потрібна авторизація адміністратора.'},401)
                 validate(d); a=[x for x in cat() if x['id']!=d['id']]; a.append(d); write(C,a); return self.out({'ok':True})
-            if path=='/api/install':
-                job_id=start_install_job(d.get('id',''),d.get('location'))
-                return self.out({'job_id':job_id},202)
             if path=='/api/remove':
                 if not is_admin(self): return self.out({'error':'Потрібна авторизація адміністратора.'},401)
                 return self.out(remove(d.get('id','')))

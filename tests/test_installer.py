@@ -1,7 +1,6 @@
 import os
 import shutil
 import tempfile
-import time
 import unittest
 import zipfile
 from contextlib import ExitStack
@@ -123,35 +122,6 @@ class InstallerTests(unittest.TestCase):
                     main.install('demo')
 
             self.assertEqual(version_file.read_text(), 'user-installed')
-
-    def test_background_install_job_reports_completion(self):
-        package = {
-            'id': 'demo',
-            'name': 'Demo',
-            'version': '1.0',
-            'url': 'https://example.test/demo.zip',
-            'sha256': '0' * 64,
-            'type': 'zip-app',
-        }
-
-        def fake_install(_pid, _location, progress):
-            progress('verified', 'Файл перевірено')
-            return {'message': 'Встановлено Demo.app'}
-
-        with mock.patch.object(main, 'cat', return_value=[package]), mock.patch.object(
-            main, 'install', side_effect=fake_install
-        ):
-            job_id = main.start_install_job('demo', '~/Applications')
-            for _ in range(100):
-                with main.INSTALL_JOBS_LOCK:
-                    job = main.INSTALL_JOBS[job_id].copy()
-                if job['state'] != 'running':
-                    break
-                time.sleep(0.01)
-
-        self.assertEqual(job['state'], 'success')
-        self.assertEqual(job['stage'], 'done')
-        self.assertEqual(job['message'], 'Встановлено Demo.app')
 
 
 if __name__ == '__main__':
