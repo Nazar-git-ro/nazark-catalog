@@ -1,4 +1,4 @@
-import json, os, sys, threading, webbrowser, hashlib, re, shutil, subprocess, tempfile, zipfile
+import json, os, sys, threading, webbrowser, hashlib, re, shutil, socket, subprocess, tempfile, zipfile
 from pathlib import Path
 from urllib.parse import urlparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -167,7 +167,17 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e: return self.out({'error':str(e)},400)
     def log_message(self,*a): pass
 def serve(openit=True):
-    s=ThreadingHTTPServer(('127.0.0.1',8765),Handler); print('Nazark: http://127.0.0.1:8765 — Ctrl+C для зупинки')
+    try:
+        probe=socket.create_connection(('127.0.0.1',8765),timeout=.25)
+        probe.close()
+        print('Nazark уже запущено: http://127.0.0.1:8765')
+        if openit: webbrowser.open('http://127.0.0.1:8765')
+        return
+    except OSError:
+        pass
+    s=ThreadingHTTPServer(('127.0.0.1',8765),Handler)
+    s.daemon_threads=True
+    print('Nazark: http://127.0.0.1:8765 — Ctrl+C для зупинки')
     if openit: threading.Timer(.7,lambda:webbrowser.open('http://127.0.0.1:8765')).start()
     try: s.serve_forever()
     except KeyboardInterrupt: pass
@@ -176,7 +186,19 @@ def main():
     args=sys.argv[1:] or ['web']
     command=args[0].lower()
     try:
-        if command in ('web','serve'):
+        if command=='help':
+            print('Команди:')
+            print('  nazark | nazark serve       Відкрити веб-інтерфейс')
+            print('  nazark <назва|id>           Встановити пакет однією командою')
+            print('  nazark search <запит>       Пошук у каталозі')
+            print('  nazark info <назва|id>      Інформація про пакет')
+            print('  nazark install <назва|id>   Встановити пакет')
+            print('  nazark uninstall <назва|id> Видалити пакет')
+            print('  nazark upgrade [назва|id]   Оновити пакет або всі встановлені')
+            print('  nazark update               Оновити каталог')
+            print('  nazark list                 Показати встановлене')
+            print('  nazark catalog              Показати весь каталог')
+        elif command in ('web','serve'):
             serve(command=='web')
         elif command=='list':
             print('\n'.join(f"{x['name']} {x['version']} — {x['path']}" for x in ins()) or 'Ще нічого не встановлено.')
