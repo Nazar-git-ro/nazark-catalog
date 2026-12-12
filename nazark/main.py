@@ -1,4 +1,4 @@
-import json, os, sys, threading, webbrowser, hashlib, re, shutil, socket, subprocess, tempfile, zipfile
+import json, os, sys, threading, webbrowser, hashlib, re, secrets, shutil, socket, subprocess, tempfile, zipfile
 from pathlib import Path
 from urllib.parse import urlparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -11,6 +11,23 @@ def write(p, obj):
     p.parent.mkdir(parents=True,exist_ok=True); t=p.with_suffix('.tmp'); t.write_text(json.dumps(obj,indent=2,ensure_ascii=False)); t.replace(p)
 def cat(): return read(C,[])
 def ins(): return read(I,[])
+ADMIN_PASSWORD=Path(os.environ.get('NAZARK_ADMIN_PASSWORD','')) if os.environ.get('NAZARK_ADMIN_PASSWORD') else B/'.admin-password'
+def admin_password():
+    if os.environ.get('NAZARK_ADMIN_PASSWORD'):
+        return os.environ['NAZARK_ADMIN_PASSWORD']
+    B.mkdir(parents=True,exist_ok=True)
+    if not ADMIN_PASSWORD.exists():
+        password=secrets.token_urlsafe(18)
+        ADMIN_PASSWORD.write_text(password)
+        ADMIN_PASSWORD.chmod(0o600)
+    return ADMIN_PASSWORD.read_text().strip()
+def is_admin(handler):
+    token=handler.headers.get('X-Nazark-Admin','')
+    if not token:
+        cookie=handler.headers.get('Cookie','')
+        match=re.search(r'(?:^|;\s*)nazark_admin=([^;]+)',cookie)
+        token=match.group(1) if match else ''
+    return secrets.compare_digest(token,admin_password())
 def resolve_pid(value):
     value=value.strip().lower()
     for p in cat():
@@ -155,14 +172,52 @@ class Handler(BaseHTTPRequestHandler):
             n=int(self.headers.get('Content-Length','0'))
             if n>100000: return self.out({'error':'Запит завеликий.'},413)
             d=json.loads(self.rfile.read(n) or b'{}'); path=self.path
+            if path=='/api/login':
+                if secrets.compare_digest(str(d.get('password','')),admin_password()):
+                    self.send_response(200)
+                    self.send_header('Content-Type','application/json; charset=utf-8')
+                    self.send_header('Set-Cookie',f'nazark_admin={admin_password()}; HttpOnly; SameSite=Strict; Path=/')
+                    self.end_headers()
+                    self.wfile.write(b'{"ok":true}')
+                    return
+                return self.out({'error':'Невірний пароль адміністратора.'},401)
+            if path=='/api/logout':
+                self.send_response(200)
+                self.send_header('Set-Cookie','nazark_admin=; HttpOnly; Max-Age=0; Path=/')
+                self.end_headers()
+                self.wfile.write(b'{"ok":true}')
+                return
             if path=='/api/catalog':
+                if not is_admin(self): return self.out({'error':'Потрібна авторизація адміністратора.'},401)
                 validate(d); a=[x for x in cat() if x['id']!=d['id']]; a.append(d); write(C,a); return self.out({'ok':True})
             if path=='/api/install':
                 location=Path(d['location']).expanduser() if d.get('location') else A
                 return self.out(install(d.get('id',''),location))
-            if path=='/api/remove': return self.out(remove(d.get('id','')))
-            if path=='/api/delete': write(C,[x for x in cat() if x['id']!=d.get('id')]); return self.out({'ok':True})
-            if path=='/api/update': return self.out(update_catalog())
+            if path=='/api/remove':
+                if not is_admin(self): return self.out({'error':'Потрібна авторизація адміністратора.'},401)
+                return self.out(remove(d.get('id','')))
+            if path=='/api/delete':
+                if not is_admin(self): return self.out({'error':'Потрібна авторизація адміністратора.'},401)
+                write(C,[x for x in cat() if x['id']!=d.get('id')]); return self.out({'ok':True})
+            if path=='/api/checksum':
+                if not is_admin(self): return self.out({'error':'Потрібна авторизація адміністратора.'},401)
+                u=urlparse(d.get('url',''))
+                if u.scheme!='https' or not u.netloc: return self.out({'error':'Потрібне HTTPS-посилання.'},400)
+                with tempfile.NamedTemporaryFile(dir=B,delete=False) as f:
+                    temp=Path(f.name)
+                try:
+                    subprocess.run(['curl','--fail','--location','--connect-timeout','30','--max-time','3600','--output',str(temp),d['url']],check=True)
+                    h=hashlib.sha256()
+                    with temp.open('rb') as f:
+                        for chunk in iter(lambda:f.read(1024*1024),b''): h.update(chunk)
+                    return self.out({'sha256':h.hexdigest(),'bytes':temp.stat().st_size})
+                except Exception as e:
+                    return self.out({'error':f'Не вдалося завантажити файл: {e}'},400)
+                finally:
+                    temp.unlink(missing_ok=True)
+            if path=='/api/update':
+                if not is_admin(self): return self.out({'error':'Потрібна авторизація адміністратора.'},401)
+                return self.out(update_catalog())
             return self.out({'error':'Невідомий маршрут.'},404)
         except Exception as e: return self.out({'error':str(e)},400)
     def log_message(self,*a): pass
@@ -175,9 +230,17 @@ def serve(openit=True):
         return
     except OSError:
         pass
-    s=ThreadingHTTPServer(('127.0.0.1',8765),Handler)
+    bind=os.environ.get('NAZARK_BIND','0.0.0.0')
+    s=ThreadingHTTPServer((bind,8765),Handler)
     s.daemon_threads=True
+    password=admin_password()
+    print(f'Адмін-пароль: {password}')
     print('Nazark: http://127.0.0.1:8765 — Ctrl+C для зупинки')
+    if bind!='127.0.0.1':
+        try:
+            ip=subprocess.run(['ipconfig','getifaddr','en0'],capture_output=True,text=True).stdout.strip()
+            if ip: print(f'Локальна мережа: http://{ip}:8765')
+        except Exception: pass
     if openit: threading.Timer(.7,lambda:webbrowser.open('http://127.0.0.1:8765')).start()
     try: s.serve_forever()
     except KeyboardInterrupt: pass
