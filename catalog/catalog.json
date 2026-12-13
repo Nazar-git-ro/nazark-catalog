@@ -18,5 +18,98 @@
     "github_release": "",
     "github_asset_pattern": "",
     "screenshots": []
+  },
+  {
+    "id": "google-chrome",
+    "name": "Google Chrome",
+    "version": "159.0.8154.59",
+    "type": "dmg",
+    "url": "https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg",
+    "sha256": "6a061f8d62883d5a57366fa40be27493c03d0060aa4bf0371f581a4c3cae135d",
+    "version_url": "https://versionhistory.googleapis.com/v1/chrome/platforms/mac/channels/stable/versions/all/releases?filter=endtime%3Dnone,fraction%3D1",
+    "sha256_from_download": true,
+    "publisher": "Google",
+    "website": "https://www.google.com/chrome/",
+    "category": "Браузери",
+    "description": "Веббраузер від Google.",
+    "license": "Власницька, безкоштовна",
+    "size_mb": 277.3,
+    "supported_arches": [
+      "arm64",
+      "x86_64"
+    ]
+  },
+  {
+    "id": "visual-studio-code",
+    "name": "Visual Studio Code",
+    "version": "1.150.0",
+    "type": "zip-app",
+    "url": "https://vscode.download.prss.microsoft.com/dbazure/download/stable/c1c08d4bc39acf595a956a93846b9cd257d466af/VSCode-darwin-universal.zip",
+    "sha256": "cce9f841141c6870cd4056dbc815efcbae706e0dde2c5ec799e369194f43a834",
+    "version_url": "https://update.code.visualstudio.com/api/update/darwin-universal/stable/latest",
+    "publisher": "Microsoft",
+    "website": "https://code.visualstudio.com/",
+    "category": "Розробка",
+    "description": "Редактор коду та середовище для розробки від Microsoft.",
+    "license": "Власницька, безкоштовна",
+    "supported_arches": [
+      "arm64",
+      "x86_64"
+    ]
+  },
+  {
+    "id": "vlc",
+    "name": "VLC",
+    "version": "3.0.24",
+    "type": "dmg",
+    "url": "https://get.videolan.org/vlc/3.0.24/macosx/vlc-3.0.24-universal.dmg",
+    "sha256": "2c8e89f7f42e53c2fb0e87b6dfa39b49f1364b25080aaa2e476ac74c0d7beb3c",
+    "publisher": "VideoLAN",
+    "website": "https://www.videolan.org/vlc/",
+    "category": "Відео й аудіо",
+    "description": "Безкоштовний медіаплеєр для відео, музики та потокового вмісту.",
+    "license": "GPL-2.0-or-later",
+    "size_mb": 94.7,
+    "supported_arches": [
+      "arm64",
+      "x86_64"
+    ]
+  },
+  {
+    "id": "spotify",
+    "name": "Spotify",
+    "version": "1.3.13.2972",
+    "type": "dmg",
+    "url": "https://download.scdn.co/SpotifyARM64.dmg",
+    "sha256": "7283e964d979a95f4316d42a277b27168987dd3ce3f80e6348f6560219100a7f",
+    "version_url": "https://formulae.brew.sh/api/cask/spotify.json",
+    "sha256_from_download": true,
+    "publisher": "Spotify",
+    "website": "https://www.spotify.com/",
+    "category": "Музика",
+    "description": "Музика, подкасти та плейлисти.",
+    "license": "Власницька",
+    "size_mb": 173.3,
+    "supported_arches": [
+      "arm64"
+    ]
+  },
+  {
+    "id": "telegram",
+    "name": "Telegram",
+    "version": "13.5.0",
+    "type": "zip-app",
+    "url": "https://osx.telegram.org/updates/Telegram-13.5.0.283726.app.zip",
+    "sha256": "22d3f1f6af7a04841829d4dc6ee3b05731d20d7d6d2bb412c9e58c4ba650e75a",
+    "version_url": "https://formulae.brew.sh/api/cask/telegram.json",
+    "publisher": "Telegram",
+    "website": "https://macos.telegram.org/",
+    "category": "Спілкування",
+    "description": "Месенджер для спілкування на Mac.",
+    "size_mb": 220.8,
+    "supported_arches": [
+      "arm64",
+      "x86_64"
+    ]
   }
 ]

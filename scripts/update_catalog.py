@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 import json
 import fnmatch
+import hashlib
 import re
 import subprocess
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
@@ -28,6 +30,38 @@ def fetch_json(url):
     if not isinstance(value, dict):
         raise ValueError(f"Metadata must be a JSON object: {url}")
     return value
+
+
+def version_from_metadata(metadata):
+    version = metadata.get("productVersion") or metadata.get("version")
+    if version:
+        return str(version).split(",", 1)[0].strip()
+    releases = metadata.get("releases") or metadata.get("versions") or []
+    if releases:
+        release = next((item for item in releases if item.get("fraction") == 1), releases[0])
+        return release.get("version")
+    return None
+
+
+def download_sha256(url):
+    with tempfile.TemporaryDirectory(prefix="nazark-catalog-") as directory:
+        target = Path(directory) / "download"
+        subprocess.run(
+            [
+                "curl", "--fail", "--location", "--silent", "--show-error",
+                "--connect-timeout", "30", "--max-time", "3600",
+                "--user-agent", "NazarkCatalogUpdater/1.0",
+                "--output", str(target), url,
+            ],
+            check=True,
+        )
+        if target.stat().st_size > 2 * 1024 * 1024 * 1024:
+            raise ValueError(f"Package download exceeds 2 GB: {url}")
+        digest = hashlib.sha256()
+        with target.open("rb") as package_file:
+            for chunk in iter(lambda: package_file.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
 
 
 def latest_from_github(package):
@@ -62,17 +96,27 @@ def main():
         metadata = fetch_json(source) if source else latest_from_github(package)
         if not metadata:
             continue
-        version = str(metadata.get("version") or "").strip()
-        download_url = str(metadata.get("url", "")).strip()
-        checksum = str(metadata.get("sha256", "")).strip().lower()
+        version = str(version_from_metadata(metadata) or "").strip()
+        if not version:
+            raise ValueError(f"Invalid version metadata for {package['id']}")
+        download_url = str(metadata.get("url") or package.get("url", "")).strip()
+        if urlparse(download_url).scheme != "https" or not urlparse(download_url).netloc:
+            raise ValueError(f"Download URL must use HTTPS for {package['id']}")
+        checksum = str(metadata.get("sha256") or metadata.get("sha256hash") or "").strip().lower()
+        version_changed = package.get("version") != version
+        url_changed = package.get("url") != download_url
+        valid_checksum = re.fullmatch(r"[a-f0-9]{64}", checksum)
+        if not valid_checksum and package.get("sha256_from_download"):
+            previous_checksum = str(package.get("sha256", "")).strip().lower()
+            if version_changed or url_changed or not re.fullmatch(r"[a-f0-9]{64}", previous_checksum):
+                checksum = download_sha256(download_url)
+            else:
+                checksum = previous_checksum
         if not version or not download_url or not re.fullmatch(r"[a-f0-9]{64}", checksum):
             raise ValueError(f"Invalid version metadata for {package['id']}")
-        if urlparse(download_url).scheme != "https":
-            raise ValueError(f"Download URL must use HTTPS for {package['id']}")
         updates = {"version": version, "url": download_url, "sha256": checksum}
         if metadata.get("size_mb") is not None:
             updates["size_mb"] = metadata["size_mb"]
-        version_changed = package.get("version") != version
         if any(package.get(key) != value for key, value in updates.items()):
             package.update(updates)
             if version_changed:

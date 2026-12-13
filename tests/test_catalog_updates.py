@@ -166,6 +166,28 @@ class CatalogUpdateTests(unittest.TestCase):
         self.assertEqual(result["sha256"], "a" * 64)
         self.assertEqual(result["size_mb"], 1.0)
 
+    def test_version_from_metadata_supports_google_and_vscode_responses(self):
+        self.assertEqual(
+            update_catalog.version_from_metadata({
+                "releases": [
+                    {"version": "2.0", "fraction": 0.5},
+                    {"version": "1.9", "fraction": 1},
+                ]
+            }),
+            "1.9",
+        )
+        self.assertEqual(
+            update_catalog.version_from_metadata({
+                "version": "c1c08d4bc39acf595a956a93846b9cd257d466af",
+                "productVersion": "1.150.0",
+            }),
+            "1.150.0",
+        )
+        self.assertEqual(
+            update_catalog.version_from_metadata({"version": "13.5.0,283726"}),
+            "13.5.0",
+        )
+
     def test_update_script_refreshes_catalog_from_metadata_url(self):
         package = {
             "id": "browser",
@@ -194,6 +216,86 @@ class CatalogUpdateTests(unittest.TestCase):
         self.assertEqual(updated["url"], metadata["url"])
         self.assertEqual(updated["sha256"], "a" * 64)
         datetime.fromisoformat(updated["version_updated_at"].replace("Z", "+00:00"))
+
+    def test_update_script_accepts_vscode_hash_field(self):
+        package = {
+            "id": "editor",
+            "name": "Editor",
+            "version": "1.0",
+            "type": "zip-app",
+            "url": "https://example.test/old.zip",
+            "sha256": "0" * 64,
+            "version_url": "https://example.test/latest.json",
+        }
+        metadata = {
+            "productVersion": "2.0",
+            "url": "https://example.test/editor.zip",
+            "sha256hash": "a" * 64,
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            catalog_path = Path(temp) / "catalog.json"
+            catalog_path.write_text(json.dumps([package]))
+            with mock.patch.object(update_catalog, "CATALOG", catalog_path), mock.patch.object(
+                update_catalog, "fetch_json", return_value=metadata
+            ):
+                update_catalog.main()
+            updated = json.loads(catalog_path.read_text())[0]
+        self.assertEqual(updated["version"], "2.0")
+        self.assertEqual(updated["sha256"], "a" * 64)
+
+    def test_update_script_hashes_official_download_when_version_changes(self):
+        package = {
+            "id": "browser",
+            "name": "Browser",
+            "version": "1.0",
+            "type": "dmg",
+            "url": "https://publisher.test/old.dmg",
+            "sha256": "a" * 64,
+            "version_url": "https://example.test/latest.json",
+            "sha256_from_download": True,
+        }
+        metadata = {
+            "releases": [{"version": "2.0", "fraction": 1}],
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            catalog_path = Path(temp) / "catalog.json"
+            catalog_path.write_text(json.dumps([package]))
+            with mock.patch.object(update_catalog, "CATALOG", catalog_path), mock.patch.object(
+                update_catalog, "fetch_json", return_value=metadata
+            ), mock.patch.object(update_catalog, "download_sha256", return_value="b" * 64) as download_sha:
+                update_catalog.main()
+            updated = json.loads(catalog_path.read_text())[0]
+        self.assertEqual(updated["version"], "2.0")
+        self.assertEqual(updated["url"], package["url"])
+        self.assertEqual(updated["sha256"], "b" * 64)
+        download_sha.assert_called_once_with(package["url"])
+
+    def test_update_script_reuses_checksum_when_version_is_unchanged(self):
+        package = {
+            "id": "browser",
+            "name": "Browser",
+            "version": "2.0",
+            "type": "dmg",
+            "url": "https://publisher.test/latest.dmg",
+            "sha256": "a" * 64,
+            "version_url": "https://example.test/latest.json",
+            "sha256_from_download": True,
+        }
+        metadata = {
+            "version": "2.0",
+            "url": "https://publisher.test/latest.dmg",
+            "sha256": "no_check",
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            catalog_path = Path(temp) / "catalog.json"
+            catalog_path.write_text(json.dumps([package]))
+            with mock.patch.object(update_catalog, "CATALOG", catalog_path), mock.patch.object(
+                update_catalog, "fetch_json", return_value=metadata
+            ), mock.patch.object(update_catalog, "download_sha256") as download_sha:
+                update_catalog.main()
+            updated = json.loads(catalog_path.read_text())[0]
+        self.assertEqual(updated["sha256"], "a" * 64)
+        download_sha.assert_not_called()
 
 
 if __name__ == "__main__":
