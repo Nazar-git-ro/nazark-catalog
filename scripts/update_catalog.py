@@ -103,10 +103,15 @@ def main():
         version = str(version_from_metadata(metadata) or "").strip()
         if not version:
             raise ValueError(f"Invalid version metadata for {package['id']}")
-        download_url = str(metadata.get("url") or package.get("url", "")).strip()
+        download_url = str(
+            package.get("url") if package.get("preserve_download_url")
+            else metadata.get("url") or package.get("url", "")
+        ).strip()
         if urlparse(download_url).scheme != "https" or not urlparse(download_url).netloc:
             raise ValueError(f"Download URL must use HTTPS for {package['id']}")
         checksum = str(metadata.get("sha256") or metadata.get("sha256hash") or "").strip().lower()
+        if package.get("preserve_download_url") and package.get("sha256_from_download"):
+            checksum = ""
         version_changed = package.get("version") != version
         url_changed = package.get("url") != download_url
         valid_checksum = re.fullmatch(r"[a-f0-9]{64}", checksum)

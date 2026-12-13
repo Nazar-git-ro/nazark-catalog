@@ -274,6 +274,38 @@ class CatalogUpdateTests(unittest.TestCase):
         self.assertEqual(updated["sha256"], "b" * 64)
         download_sha.assert_called_once_with(package["url"])
 
+    def test_update_script_preserves_publisher_url_when_version_api_uses_another_asset(self):
+        package = {
+            "id": "steam",
+            "name": "Steam",
+            "version": "6.0",
+            "type": "dmg",
+            "url": "https://publisher.test/steam.dmg",
+            "sha256": "a" * 64,
+            "version_url": "https://example.test/latest.json",
+            "sha256_from_download": True,
+            "preserve_download_url": True,
+        }
+        metadata = {
+            "version": "6.1",
+            "url": "https://formulae.test/steam.zip",
+            "sha256": "b" * 64,
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            catalog_path = Path(temp) / "catalog.json"
+            catalog_path.write_text(json.dumps([package]))
+            with mock.patch.object(update_catalog, "CATALOG", catalog_path), mock.patch.object(
+                update_catalog, "fetch_json", return_value=metadata
+            ), mock.patch.object(
+                update_catalog, "download_sha256", return_value="c" * 64
+            ) as download_sha:
+                update_catalog.main()
+            updated = json.loads(catalog_path.read_text())[0]
+        self.assertEqual(updated["version"], "6.1")
+        self.assertEqual(updated["url"], package["url"])
+        self.assertEqual(updated["sha256"], "c" * 64)
+        download_sha.assert_called_once_with(package["url"])
+
     def test_update_script_reuses_checksum_when_version_is_unchanged(self):
         package = {
             "id": "browser",
