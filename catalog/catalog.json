@@ -22,7 +22,9 @@
     "screenshots": [
       "https://www.firefox.com/media/img/firefox/download/desktop/firefox-browser-light-600.771778187f82.png",
       "https://www.firefox.com/media/img/firefox/download/desktop/block-mr1.aa105db19b63.jpg"
-    ]
+    ],
+    "github_release": "",
+    "github_asset_pattern": ""
   },
   {
     "id": "google-chrome",
