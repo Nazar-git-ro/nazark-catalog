@@ -1,5 +1,7 @@
+import http.client
 import json
 import base64
+import threading
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,6 +12,50 @@ from scripts import update_catalog
 
 
 class CatalogUpdateTests(unittest.TestCase):
+    def test_admin_save_endpoint_publishes_catalog(self):
+        package = {
+            "id": "browser", "name": "Browser", "version": "1.0", "type": "dmg",
+            "url": "https://example.test/browser.dmg", "sha256": "a" * 64,
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            catalog_path = Path(temp) / "catalog.json"
+            server = main.ThreadingHTTPServer(("127.0.0.1", 0), main.Handler)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                with mock.patch.object(main, "C", catalog_path), mock.patch.object(
+                    main, "admin_password", return_value="test-password"
+                ), mock.patch.object(
+                    main, "sync_catalog", return_value={"message": "Синхронізовано з GitHub: 1 пакетів."}
+                ) as sync:
+                    connection = http.client.HTTPConnection("127.0.0.1", server.server_port)
+                    connection.request(
+                        "POST", "/api/login",
+                        body=json.dumps({"password": "test-password"}),
+                        headers={"Content-Type": "application/json"},
+                    )
+                    response = connection.getresponse()
+                    cookie = response.getheader("Set-Cookie").split(";", 1)[0]
+                    response.read()
+                    self.assertEqual(response.status, 200)
+
+                    connection.request(
+                        "POST", "/api/catalog",
+                        body=json.dumps(package),
+                        headers={"Content-Type": "application/json", "Cookie": cookie},
+                    )
+                    response = connection.getresponse()
+                    result = json.loads(response.read())
+                    self.assertEqual(response.status, 200)
+                    self.assertIn("Синхронізовано", result["message"])
+                    sync.assert_called_once_with()
+                    self.assertEqual(json.loads(catalog_path.read_text()), [package])
+                    connection.close()
+            finally:
+                server.shutdown()
+                server.server_close()
+                thread.join(timeout=2)
+
     def test_github_publish_updates_catalog_contents_with_existing_file_sha(self):
         packages = [{"id": "browser", "version": "2.0"}]
         responses = [
