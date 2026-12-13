@@ -6,6 +6,17 @@
     "type": "dmg",
     "url": "https://cdn.stubdownloader.services.mozilla.com/builds/firefox-latest-ssl/uk/osx/bb7ce43b8c7cb97ff3e1b521d4ddf2d046fea1ff01abe82064a2672ef8f4feeb/Firefox%20162.0.dmg",
     "sha256": "80635c89194a9d6faecb50710cf56148e69d4eae33fdb2f7c82fafa3c197628f",
-    "description": "Браузер від Mozilla"
+    "description": "Браузер від Mozilla",
+    "category": "Браузер",
+    "publisher": "Mozilla",
+    "featured": true,
+    "website": "https://www.firefox.com/uk/",
+    "license": "",
+    "size_mb": null,
+    "supported_arches": [],
+    "version_url": "",
+    "github_release": "",
+    "github_asset_pattern": "",
+    "screenshots": []
   }
 ]
