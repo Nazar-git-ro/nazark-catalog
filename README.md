@@ -38,6 +38,7 @@ Run `nazark` to open http://127.0.0.1:8765. Stop it with Ctrl+C.
 - SHA-256 verified DMG/ZIP installs, resumable downloads, transfer rate/ETA and Ctrl+C cancellation.
 - Atomic app replacement with rollback; refuses to overwrite apps it does not manage.
 - `nazark outdated` and `nazark upgrade` update all packages with a newer catalog version.
+- `nazark sync` merges and publishes the local catalog; local admin saves and deletes sync automatically.
 - `nazark open`, `nazark signature`, and `nazark cache` commands.
 - Package categories, detail pages, publisher links, license, screenshots, size, and architecture metadata.
 - Scheduled metadata refresh and a read-only public catalog on GitHub Pages.
@@ -56,6 +57,8 @@ nazark signature firefox
 nazark cache
 nazark cache clean
 nazark uninstall firefox
+nazark sync
+nazark update
 nazark list
 nazark catalog
 nazark serve
@@ -78,12 +81,21 @@ NAZARK_ADMIN_PASSWORD="мій-секретний-пароль" nazark
 
 DMG-файли автоматично монтуються. Nazark ігнорує вкладені helper `.app`, а якщо в образі є кілька верхньорівневих програм — намагається вибрати ту, що відповідає назві пакета. Встановлювач відхиляє невідомі папки призначення та не замінює наявну програму, якою Nazark не керує.
 
-`nazark update` refreshes the catalog from an HTTPS JSON catalog URL. Set it first:
+`nazark update` refreshes the catalog from the public repository by default. To use a different HTTPS JSON catalog:
 
 ```bash
 export NAZARK_CATALOG_URL="https://example.com/nazark-catalog.json"
 nazark update
 ```
+
+`nazark update` merges remote packages into the local catalog instead of replacing it, so locally added packages are preserved. Run `nazark sync` to merge and publish the catalog to GitHub. Saving or deleting a package in the local admin site also synchronizes it automatically. GitHub CLI (`gh`) must be installed and authenticated with write access to the catalog repository:
+
+```bash
+gh auth login
+nazark sync
+```
+
+By default, sync publishes to `Nazar-git-ro/nazark-catalog`. Set `NAZARK_GITHUB_REPOSITORY=owner/repository` to use another repository. If publishing fails, changes remain in `~/.nazark/catalog.json` and the error is shown so they can be synced again later.
 
 ### Automatic versions
 

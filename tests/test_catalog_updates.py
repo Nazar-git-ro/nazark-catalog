@@ -1,4 +1,5 @@
 import json
+import base64
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,6 +10,75 @@ from scripts import update_catalog
 
 
 class CatalogUpdateTests(unittest.TestCase):
+    def test_github_publish_updates_catalog_contents_with_existing_file_sha(self):
+        packages = [{"id": "browser", "version": "2.0"}]
+        responses = [
+            mock.Mock(stdout='{"sha":"existing-sha"}'),
+            mock.Mock(stdout="{}"),
+        ]
+        with mock.patch.object(main.subprocess, "run", side_effect=responses) as run:
+            main.publish_catalog(packages)
+        request = run.call_args_list[1]
+        self.assertIn("--method", request.args[0])
+        self.assertTrue(any("catalog/catalog.json" in arg for arg in request.args[0]))
+        payload = json.loads(request.kwargs["input"])
+        self.assertEqual(payload["sha"], "existing-sha")
+        self.assertEqual(payload["branch"], main.CATALOG_BRANCH)
+        committed = json.loads(base64.b64decode(payload["content"]))
+        self.assertEqual(committed, packages)
+
+    def test_update_merges_remote_updates_without_dropping_local_packages(self):
+        firefox = {
+            "id": "firefox", "name": "Firefox", "version": "1.0", "type": "dmg",
+            "url": "https://example.test/old.dmg", "sha256": "0" * 64,
+            "description": "Locally added",
+        }
+        remote_firefox = {
+            **firefox, "version": "2.0", "url": "https://example.test/new.dmg",
+            "sha256": "a" * 64, "publisher": "Mozilla",
+        }
+        remote_editor = {
+            "id": "editor", "name": "Editor", "version": "1.0", "type": "dmg",
+            "url": "https://example.test/editor.dmg", "sha256": "b" * 64,
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            catalog_path = Path(temp) / "catalog.json"
+            catalog_path.write_text(json.dumps([firefox]))
+            with mock.patch.object(main, "C", catalog_path), mock.patch.object(
+                main, "fetch_catalog", return_value=[remote_firefox, remote_editor]
+            ):
+                main.update_catalog()
+            updated = json.loads(catalog_path.read_text())
+        self.assertEqual([package["id"] for package in updated], ["firefox", "editor"])
+        self.assertEqual(updated[0]["version"], "2.0")
+        self.assertEqual(updated[0]["description"], "Locally added")
+        self.assertEqual(updated[0]["publisher"], "Mozilla")
+
+    def test_sync_publishes_union_and_can_propagate_local_deletions(self):
+        local_package = {
+            "id": "local", "name": "Local", "version": "1.0", "type": "dmg",
+            "url": "https://example.test/local.dmg", "sha256": "a" * 64,
+        }
+        remote_package = {
+            "id": "remote", "name": "Remote", "version": "1.0", "type": "dmg",
+            "url": "https://example.test/remote.dmg", "sha256": "b" * 64,
+        }
+        deleted_package = {
+            "id": "deleted", "name": "Deleted", "version": "1.0", "type": "dmg",
+            "url": "https://example.test/deleted.dmg", "sha256": "c" * 64,
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            catalog_path = Path(temp) / "catalog.json"
+            catalog_path.write_text(json.dumps([local_package]))
+            with mock.patch.object(main, "C", catalog_path), mock.patch.object(
+                main, "fetch_catalog", return_value=[remote_package, deleted_package]
+            ), mock.patch.object(main, "publish_catalog") as publish:
+                result = main.sync_catalog(exclude_ids=("deleted",))
+            synced = json.loads(catalog_path.read_text())
+        self.assertEqual(result["message"], "Синхронізовано з GitHub: 2 пакетів.")
+        self.assertEqual({package["id"] for package in synced}, {"local", "remote"})
+        publish.assert_called_once_with(synced)
+
     def test_outdated_packages_use_catalog_version(self):
         packages = [
             {"id": "browser", "name": "Browser", "version": "2.0"},

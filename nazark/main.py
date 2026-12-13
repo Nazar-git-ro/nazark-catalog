@@ -1,9 +1,11 @@
-import json, os, sys, threading, webbrowser, hashlib, platform, re, secrets, shutil, socket, subprocess, tempfile, time, zipfile
+import base64, json, os, sys, threading, webbrowser, hashlib, platform, re, secrets, shutil, socket, subprocess, tempfile, time, zipfile
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.request import Request, urlopen
 H=Path.home(); B=H/'.nazark'; C=B/'catalog.json'; I=B/'installed.json'; D=B/'downloads'; A=H/'Applications'
+CATALOG_REPO=os.environ.get('NAZARK_GITHUB_REPOSITORY','Nazar-git-ro/nazark-catalog')
+CATALOG_BRANCH=os.environ.get('NAZARK_GITHUB_BRANCH','main')
 def read(p, default):
     try: return json.loads(p.read_text())
     except Exception: return default
@@ -67,6 +69,82 @@ def outdated_packages():
         for entry in ins()
         if entry.get('id') in packages and is_outdated(entry,packages[entry['id']])
     ]
+
+def merge_catalogs(local,remote,prefer_remote_versions=False):
+    local_by_id={p['id']:p for p in local}
+    merged=[]
+    remote_ids=set()
+    for package in remote:
+        pid=package['id']
+        remote_ids.add(pid)
+        local_package=local_by_id.get(pid)
+        if not local_package:
+            merged.append(package)
+            continue
+        combined={**package,**local_package}
+        remote_version=version_key(package.get('version'))
+        local_version=version_key(local_package.get('version'))
+        take_remote_versions=prefer_remote_versions or (
+            remote_version is not None and local_version is not None and remote_version>local_version
+        )
+        if take_remote_versions:
+            for key in ('version','url','sha256','size_mb'):
+                if key in package:
+                    combined[key]=package[key]
+        merged.append(combined)
+    merged.extend(package for package in local if package['id'] not in remote_ids)
+    return merged
+
+def fetch_catalog(source):
+    u=urlparse(source)
+    if u.scheme!='https' or not u.netloc:
+        raise ValueError('Посилання на каталог має використовувати HTTPS.')
+    result=subprocess.run([
+        'curl','--fail','--location','--silent','--show-error','--connect-timeout','30',
+        '--max-time','60','--user-agent','NazarkPackageManager/1.0','--output','-',source
+    ],capture_output=True)
+    if result.returncode:
+        raise ValueError('Не вдалося завантажити віддалений каталог.')
+    packages=json.loads(result.stdout.decode('utf-8'))
+    if not isinstance(packages,list):
+        raise ValueError('Віддалений каталог має містити JSON-масив.')
+    for package in packages:
+        validate(package)
+    return packages
+
+def publish_catalog(packages):
+    if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',CATALOG_REPO):
+        raise ValueError('NAZARK_GITHUB_REPOSITORY має бути у форматі owner/repository.')
+    if not re.fullmatch(r'[A-Za-z0-9._/-]+',CATALOG_BRANCH):
+        raise ValueError('NAZARK_GITHUB_BRANCH містить неприпустимі символи.')
+    path=f'repos/{CATALOG_REPO}/contents/catalog/catalog.json'
+    try:
+        current=subprocess.run(
+            ['gh','api',path],capture_output=True,text=True,check=True
+        )
+        sha=json.loads(current.stdout)['sha']
+    except FileNotFoundError as e:
+        raise ValueError('Для синхронізації встановіть GitHub CLI (gh) і виконайте gh auth login.') from e
+    except subprocess.CalledProcessError as e:
+        detail=e.stderr.strip() or e.stdout.strip() or 'немає доступу до репозиторію'
+        raise ValueError(f'Не вдалося прочитати GitHub каталог: {detail}') from e
+    content=base64.b64encode(
+        (json.dumps(packages,indent=2,ensure_ascii=False)+'\n').encode()
+    ).decode()
+    body=json.dumps({
+        'message':'Sync Nazark catalog',
+        'content':content,
+        'sha':sha,
+        'branch':CATALOG_BRANCH,
+    }).encode()
+    try:
+        subprocess.run(
+            ['gh','api','--method','PUT',path,'--input','-'],
+            input=body,capture_output=True,check=True
+        )
+    except subprocess.CalledProcessError as e:
+        detail=e.stderr.decode(errors='replace').strip() or e.stdout.decode(errors='replace').strip()
+        raise ValueError(f'Не вдалося опублікувати каталог у GitHub: {detail or "перевірте gh auth status"}') from e
 def validate(p):
     if not re.fullmatch(r'[a-z0-9][a-z0-9._-]{1,63}',p.get('id','')): raise ValueError('Некоректний ID.')
     if not all(p.get(k) for k in ('name','version','url','sha256','type')): raise ValueError('Заповни всі обов’язкові поля.')
@@ -444,19 +522,34 @@ def update_catalog():
         'NAZARK_CATALOG_URL',
         'https://raw.githubusercontent.com/Nazar-git-ro/nazark-catalog/main/catalog/catalog.json'
     ).strip()
-    u=urlparse(source)
-    if u.scheme!='https' or not u.netloc:
-        raise ValueError('NAZARK_CATALOG_URL має бути HTTPS-посиланням.')
-    result=subprocess.run(['curl','--fail','--location','--silent','--show-error','--connect-timeout','30','--max-time','60','--user-agent','NazarkPackageManager/1.0','--output','-',source],capture_output=True)
-    if result.returncode!=0:
-        raise ValueError('Не вдалося завантажити віддалений каталог.')
-    packages=json.loads(result.stdout.decode('utf-8'))
-    if not isinstance(packages,list):
-        raise ValueError('Віддалений каталог має містити JSON-масив.')
-    for p in packages:
-        validate(p)
+    remote=fetch_catalog(source)
+    local=cat()
+    if not isinstance(local,list):
+        raise ValueError('Локальний каталог має містити JSON-масив.')
+    for package in local:
+        validate(package)
+    packages=merge_catalogs(local,remote,prefer_remote_versions=True)
     write(C,packages)
-    return {'message':f'Каталог оновлено: {len(packages)} пакетів.'}
+    return {'message':f'Каталог оновлено: {len(packages)} пакетів; локальні записи збережено.'}
+
+def sync_catalog(exclude_ids=()):
+    local=cat()
+    if not isinstance(local,list):
+        raise ValueError('Локальний каталог має містити JSON-масив.')
+    for package in local:
+        validate(package)
+    source=os.environ.get(
+        'NAZARK_CATALOG_URL',
+        'https://raw.githubusercontent.com/Nazar-git-ro/nazark-catalog/main/catalog/catalog.json'
+    ).strip()
+    remote=fetch_catalog(source)
+    packages=merge_catalogs(local,remote)
+    excluded=set(exclude_ids)
+    if excluded:
+        packages=[package for package in packages if package['id'] not in excluded]
+    write(C,packages)
+    publish_catalog(packages)
+    return {'message':f'Синхронізовано з GitHub: {len(packages)} пакетів.'}
 
 class Handler(BaseHTTPRequestHandler):
     def out(self,o,status=200):
@@ -509,7 +602,15 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if path=='/api/catalog':
                 if not is_admin(self): return self.out({'error':'Потрібна авторизація адміністратора.'},401)
-                validate(d); a=[x for x in cat() if x['id']!=d['id']]; a.append(d); write(C,a); return self.out({'ok':True})
+                validate(d)
+                packages=[x for x in cat() if x['id']!=d['id']]
+                packages.append(d)
+                write(C,packages)
+                try:
+                    return self.out({'ok':True,**sync_catalog()})
+                except (ValueError,OSError,subprocess.CalledProcessError) as e:
+                    return self.out({'error':f'Збережено локально, але синхронізація з GitHub не вдалася: {e}',
+                                     'saved_locally':True},502)
             if path=='/api/remove':
                 if not is_admin(self): return self.out({'error':'Потрібна авторизація адміністратора.'},401)
                 return self.out(remove(d.get('id','')))
@@ -524,7 +625,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.out(cleanup_cache())
             if path=='/api/delete':
                 if not is_admin(self): return self.out({'error':'Потрібна авторизація адміністратора.'},401)
-                write(C,[x for x in cat() if x['id']!=d.get('id')]); return self.out({'ok':True})
+                pid=d.get('id')
+                write(C,[x for x in cat() if x['id']!=pid])
+                try:
+                    return self.out({'ok':True,**sync_catalog(exclude_ids=(pid,))})
+                except (ValueError,OSError,subprocess.CalledProcessError) as e:
+                    return self.out({'error':f'Видалено локально, але GitHub не синхронізовано: {e}',
+                                     'saved_locally':True},502)
             if path=='/api/checksum':
                 if not is_admin(self): return self.out({'error':'Потрібна авторизація адміністратора.'},401)
                 u=urlparse(d.get('url',''))
@@ -543,6 +650,9 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/update':
                 if not is_admin(self): return self.out({'error':'Потрібна авторизація адміністратора.'},401)
                 return self.out(update_catalog())
+            if path=='/api/sync':
+                if not is_admin(self): return self.out({'error':'Потрібна авторизація адміністратора.'},401)
+                return self.out(sync_catalog())
             return self.out({'error':'Невідомий маршрут.'},404)
         except Exception as e: return self.out({'error':str(e)},400)
     def log_message(self,*a): pass
@@ -588,6 +698,7 @@ def main():
             print('  nazark open <назва|id>      Запустити встановлену програму')
             print('  nazark signature <назва|id> Перевірити підпис і notarization')
             print('  nazark cache [clean]        Показати або очистити кеш')
+            print('  nazark sync                 Синхронізувати каталог із GitHub')
             print('  nazark list                 Показати встановлене')
             print('  nazark catalog              Показати весь каталог')
         elif command in ('web','serve'):
@@ -665,6 +776,8 @@ def main():
                 print(f"Разом: {format_bytes(sum(x['bytes'] for x in items))}")
         elif command=='update':
             print(update_catalog()['message'])
+        elif command=='sync':
+            print(sync_catalog()['message'])
         else:
             if len(args)==1 and re.fullmatch(r'[a-z0-9][a-z0-9._-]{1,63}',command):
                 print(install(command,progress=install_progress)['message'])

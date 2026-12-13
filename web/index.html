@@ -37,7 +37,7 @@ button{appearance:none;display:inline-flex;align-items:center;justify-content:ce
 </section>
 <section class="panel admin" id="installedPanel"><div class="toolbar"><h2>Встановлені програми</h2><button class="secondary" onclick="showCache()">Кеш завантажень</button></div><div id="installed" class="grid"></div><div id="cachePanel" hidden><h3>Завантажені інсталятори</h3><div id="cacheItems"></div><button class="danger" onclick="cleanCache()">Очистити кеш</button></div></section>
 <section class="panel admin" id="editor">
-  <h2>Додати або змінити програму</h2>
+  <div class="toolbar"><h2>Додати або змінити програму</h2><button type="button" class="secondary" onclick="syncCatalog()">Синхронізувати GitHub</button></div>
   <p class="notice">Встав офіційне HTTPS-посилання видавця. Для перевірки натисни «Розрахувати SHA-256» — файл завантажиться на сервер тимчасово.</p>
   <form id="f">
     <label>ID<input name="id" required pattern="[a-z0-9][a-z0-9._-]{1,63}" placeholder="firefox"></label>
@@ -87,13 +87,14 @@ async function checkSignature(id){try{let result=await api('/api/signature',{id}
 async function showCache(){try{let items=await api('/api/cache');$('#cachePanel').hidden=false;$('#cacheItems').innerHTML=items.length?items.map(item=>`<p>${esc(item.name)} · ${(item.bytes/1024/1024).toFixed(1)} МБ</p>`).join(''):'<p class="muted">Кеш порожній.</p>'}catch(e){notify(e.message,true)}}
 async function cleanCache(){try{let result=await api('/api/cache/clean',{});notify(`Видалено ${result.files} файлів · ${(result.bytes/1024/1024).toFixed(1)} МБ`);await showCache()}catch(e){notify(e.message,true)}}
 async function removeApp(id){if(confirm('Видалити лише програму Nazark з папки встановлення?'))try{let r=await api('/api/remove',{id});notify(r.message);await refresh()}catch(e){notify(e.message,true)}}
-async function del(id){if(!admin)return;if(confirm('Видалити запис із каталогу?')){await api('/api/delete',{id});await refresh()}}
+async function syncCatalog(){try{let result=await api('/api/sync',{});$('#status').textContent=result.message;notify(result.message);await refresh()}catch(e){$('#status').textContent=e.message;notify(e.message,true)}}
+async function del(id){if(!admin)return;if(confirm('Видалити запис із каталогу?'))try{let result=await api('/api/delete',{id});$('#status').textContent=result.message;await refresh()}catch(e){$('#status').textContent=e.message;notify(e.message,true)}}
 function edit(id){let p=packages.find(x=>x.id===id);for(let[k,v]of Object.entries(p)){let e=$(`[name="${k}"]`);if(e)e.value=Array.isArray(v)?v.join(k==='screenshots'?'\n':','):v}$('#editor').scrollIntoView()}
 async function calculateChecksum(){let u=$('[name=url]').value;if(!u)return alert('Спочатку введи HTTPS-посилання.');let b=$('#editor button[onclick="calculateChecksum()"]');b.disabled=true;try{let r=await api('/api/checksum',{url:u});$('[name=sha256]').value=r.sha256;$('#status').textContent=`SHA-256 розраховано. Розмір: ${r.bytes} байт.`}catch(e){$('#status').textContent=e.message}finally{b.disabled=false}}
 function openLogin(){$('#loginModal').classList.add('open');$('#password').focus()}function closeLogin(){$('#loginModal').classList.remove('open')}
 async function login(e){e.preventDefault();try{await api('/api/login',{password:$('#password').value});admin=true;$('#loginModal').classList.remove('open');document.querySelectorAll('.admin').forEach(x=>x.classList.add('admin-visible'));$('#adminButton').textContent='Адміністратор: вийти';$('#adminButton').onclick=logout;render();await refresh()}catch(e){alert(e.message)}}
 async function logout(){await api('/api/logout');admin=false;document.querySelectorAll('.admin').forEach(x=>x.classList.remove('admin-visible'));$('#adminButton').textContent='Увійти як адміністратор';$('#adminButton').onclick=openLogin;render()}
-$('#f').onsubmit=async e=>{e.preventDefault();try{let pkg=Object.fromEntries(new FormData(e.target));pkg.screenshots=pkg.screenshots.split(/\n/).map(x=>x.trim()).filter(Boolean);pkg.supported_arches=pkg.supported_arches.split(',').map(x=>x.trim()).filter(Boolean);pkg.size_mb=pkg.size_mb?Number(pkg.size_mb):null;await api('/api/catalog',pkg);$('#status').textContent='Програму збережено.';e.target.reset();await refresh()}catch(x){$('#status').textContent=x.message}};
+$('#f').onsubmit=async e=>{e.preventDefault();try{let pkg=Object.fromEntries(new FormData(e.target));pkg.screenshots=pkg.screenshots.split(/\n/).map(x=>x.trim()).filter(Boolean);pkg.supported_arches=pkg.supported_arches.split(',').map(x=>x.trim()).filter(Boolean);pkg.size_mb=pkg.size_mb?Number(pkg.size_mb):null;let result=await api('/api/catalog',pkg);$('#status').textContent=result.message||'Програму збережено й синхронізовано.';e.target.reset();await refresh()}catch(x){$('#status').textContent=x.message;notify(x.message,true)}};
 refresh();
 </script>
 </body>
