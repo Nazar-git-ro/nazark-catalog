@@ -11,6 +11,87 @@ from nazark import main
 
 
 class InstallerTests(unittest.TestCase):
+    def test_resumed_download_reports_progress(self):
+        class FakeProcess:
+            returncode = 0
+
+            def __init__(self):
+                self.poll_count = 0
+
+            def poll(self):
+                self.poll_count += 1
+                return None if self.poll_count == 1 else 0
+
+            def communicate(self):
+                return None, b""
+
+        with tempfile.TemporaryDirectory() as temp:
+            partial = Path(temp) / "download.part"
+            headers = Path(temp) / "headers"
+            partial.write_bytes(b"old")
+            progress = []
+
+            def fake_popen(command, **_kwargs):
+                self.assertIn("--continue-at", command)
+                self.assertEqual(command[command.index("--continue-at") + 1], "-")
+                output = Path(command[command.index("--output") + 1])
+                with output.open("ab") as stream:
+                    stream.write(b"-new")
+                Path(command[command.index("--dump-header") + 1]).write_text(
+                    "HTTP/1.1 206 Partial Content\nContent-Range: bytes 3-6/7\n"
+                )
+                return FakeProcess()
+
+            with mock.patch.object(main.subprocess, "Popen", side_effect=fake_popen), mock.patch.object(
+                main.time, "sleep", return_value=None
+            ):
+                main.download_resumable(
+                    "https://example.test/download",
+                    partial,
+                    headers,
+                    lambda stage, message: progress.append((stage, message)),
+                    initial_size=3,
+                )
+
+            self.assertEqual(partial.read_bytes(), b"old-new")
+            self.assertTrue(any("100%" in message for _, message in progress))
+
+    def test_cancelled_download_keeps_partial_for_resume(self):
+        class FakeProcess:
+            returncode = None
+
+            def __init__(self):
+                self.terminated = False
+
+            def poll(self):
+                return None
+
+            def terminate(self):
+                self.terminated = True
+                self.returncode = -15
+
+            def wait(self):
+                return self.returncode
+
+            def communicate(self):
+                return None, b""
+
+        with tempfile.TemporaryDirectory() as temp:
+            partial = Path(temp) / "download.part"
+            headers = Path(temp) / "headers"
+            partial.write_bytes(b"partial bytes")
+            process = FakeProcess()
+            with mock.patch.object(main.subprocess, "Popen", return_value=process), mock.patch.object(
+                main.time, "sleep", side_effect=KeyboardInterrupt
+            ):
+                with self.assertRaises(main.DownloadCancelled):
+                    main.download_resumable(
+                        "https://example.test/download", partial, headers, None, initial_size=13
+                    )
+
+            self.assertTrue(process.terminated)
+            self.assertEqual(partial.read_bytes(), b"partial bytes")
+
     def test_only_supported_install_locations_are_allowed(self):
         self.assertEqual(main.normalize_install_location('~/Applications'), (Path.home() / 'Applications').resolve())
         self.assertEqual(main.normalize_install_location('/Applications'), Path('/Applications').resolve())

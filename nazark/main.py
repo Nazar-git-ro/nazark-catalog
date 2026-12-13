@@ -1,6 +1,6 @@
-import json, os, sys, threading, webbrowser, hashlib, re, secrets, shutil, socket, subprocess, tempfile, zipfile
+import json, os, sys, threading, webbrowser, hashlib, platform, re, secrets, shutil, socket, subprocess, tempfile, time, zipfile
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.request import Request, urlopen
 H=Path.home(); B=H/'.nazark'; C=B/'catalog.json'; I=B/'installed.json'; D=B/'downloads'; A=H/'Applications'
@@ -39,6 +39,34 @@ def resolve_pid(value):
     if len(matches)>1:
         raise ValueError('Знайдено кілька пакетів з такою назвою. Вкажи ID.')
     raise ValueError('Пакет не знайдено.')
+
+def version_key(value):
+    parts=re.findall(r'\d+|[a-zA-Z]+',str(value).strip().lower())
+    base=[]
+    prerelease=[]
+    for part in parts:
+        if part.isdigit() and not prerelease:
+            base.append(int(part))
+        else:
+            prerelease.append((0,int(part)) if part.isdigit() else (1,part))
+    if not base:
+        return None
+    while len(base)>1 and base[-1]==0:
+        base.pop()
+    return tuple(base),not prerelease,tuple(prerelease)
+
+def is_outdated(installed,package):
+    latest=version_key(package.get('version'))
+    current=version_key(installed.get('version')) if installed else None
+    return latest is not None and current is not None and latest>current
+
+def outdated_packages():
+    packages={p.get('id'):p for p in cat()}
+    return [
+        {**entry,'latest_version':packages[entry.get('id')]['version']}
+        for entry in ins()
+        if entry.get('id') in packages and is_outdated(entry,packages[entry['id']])
+    ]
 def validate(p):
     if not re.fullmatch(r'[a-z0-9][a-z0-9._-]{1,63}',p.get('id','')): raise ValueError('Некоректний ID.')
     if not all(p.get(k) for k in ('name','version','url','sha256','type')): raise ValueError('Заповни всі обов’язкові поля.')
@@ -46,6 +74,19 @@ def validate(p):
     if u.scheme!='https' or not u.netloc: raise ValueError('Потрібне HTTPS-посилання.')
     if not re.fullmatch(r'[0-9a-fA-F]{64}',p['sha256']): raise ValueError('SHA-256 має містити 64 hex-символи.')
     if p['type'] not in ('zip-app','dmg','pkg'): raise ValueError('Непідтримуваний тип.')
+    for key in ('website','version_url'):
+        if p.get(key) and (urlparse(p[key]).scheme!='https' or not urlparse(p[key]).netloc):
+            raise ValueError(f'{key} має бути HTTPS-посиланням.')
+    for key in ('screenshots',):
+        if p.get(key) and not isinstance(p[key],list):
+            raise ValueError(f'{key} має бути списком HTTPS-посилань.')
+        for image in p.get(key,[]):
+            if urlparse(image).scheme!='https' or not urlparse(image).netloc:
+                raise ValueError('Знімки екрана мають бути HTTPS-посиланнями.')
+    if p.get('github_release') and not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',p['github_release']):
+        raise ValueError('github_release має бути у форматі owner/repository.')
+    if p.get('supported_arches') and (not isinstance(p['supported_arches'],list) or any(x not in ('arm64','x86_64') for x in p['supported_arches'])):
+        raise ValueError('supported_arches має містити arm64 та/або x86_64.')
 def fetch_to_file(url,temp):
     subprocess.run([
         'curl','--fail','--location','--connect-timeout','30','--max-time','3600',
@@ -57,27 +98,98 @@ def fetch_to_file(url,temp):
     with temp.open('rb') as f:
         for chunk in iter(lambda:f.read(1024*1024),b''): h.update(chunk)
     return h.hexdigest()
+
+class DownloadCancelled(Exception):
+    pass
+
+def hash_file(path):
+    digest=hashlib.sha256()
+    with path.open('rb') as f:
+        for chunk in iter(lambda:f.read(1024*1024),b''): digest.update(chunk)
+    return digest.hexdigest()
+
+def format_bytes(size):
+    value=float(size)
+    for unit in ('B','KB','MB','GB'):
+        if value<1024 or unit=='GB': return f'{value:.1f} {unit}'
+        value/=1024
+
+def download_resumable(url,partial,headers,progress,initial_size):
+    process=subprocess.Popen([
+        'curl','--fail','--location','--silent','--show-error','--connect-timeout','30',
+        '--max-time','3600','--user-agent','NazarkPackageManager/1.0',
+        '--continue-at','-','--dump-header',str(headers),'--output',str(partial),url
+    ],stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+    started=time.monotonic()
+    last_emit=0.0
+    try:
+        while process.poll() is None:
+            current=partial.stat().st_size if partial.exists() else initial_size
+            elapsed=max(time.monotonic()-started,.001)
+            speed=max(0,current-initial_size)/elapsed
+            header_text=headers.read_text(errors='replace') if headers.exists() else ''
+            ranges=re.findall(r'(?im)^content-range:\s*bytes\s+\d+-\d+/(\d+)',header_text)
+            lengths=re.findall(r'(?im)^content-length:\s*(\d+)',header_text)
+            total=int(ranges[-1]) if ranges else initial_size+int(lengths[-1]) if lengths and initial_size else int(lengths[-1]) if lengths else 0
+            if time.monotonic()-last_emit>=.5:
+                percent=min(100,int(current*100/total)) if total else None
+                rate=f'{format_bytes(int(speed))}/с' if speed else 'очікую дані'
+                eta=f' · ~{int((total-current)/speed)} с' if total and speed>0 else ''
+                amount=f'{percent}%' if percent is not None else format_bytes(current)
+                report_progress(progress,'download',f'Завантаження: {amount} · {rate}{eta}')
+                last_emit=time.monotonic()
+            time.sleep(.2)
+    except KeyboardInterrupt as e:
+        process.terminate()
+        process.wait()
+        raise DownloadCancelled('Завантаження скасовано. Повтори команду, щоб продовжити.') from e
+    stderr=process.communicate()[1].decode(errors='replace').strip()
+    if process.returncode:
+        raise ValueError(f'Помилка завантаження (curl {process.returncode}): {stderr or "невідома помилка"}. Частковий файл збережено.')
+    if partial.stat().st_size>2*1024*1024*1024:
+        raise ValueError('Перевищено ліміт 2 ГБ.')
+
 def report_progress(progress,stage,message):
     if progress:
         progress(stage,message)
 def download(p,progress=None):
-    validate(p); D.mkdir(parents=True,exist_ok=True); ext={'zip-app':'.zip','dmg':'.dmg','pkg':'.pkg'}[p['type']]; target=D/(p['id']+ext)
-    fd,temp_name=tempfile.mkstemp(dir=D,prefix='.download-',suffix='.tmp')
-    os.close(fd)
-    temp=Path(temp_name)
+    validate(p)
+    D.mkdir(parents=True,exist_ok=True)
+    ext={'zip-app':'.zip','dmg':'.dmg','pkg':'.pkg'}[p['type']]
+    target=D/(p['id']+ext)
+    partial=target.with_name(target.name+'.part')
+    metadata=target.with_name(target.name+'.part.json')
+    headers=D/f'.{p["id"]}-{secrets.token_hex(5)}.headers'
+    expected={'url':p['url'],'sha256':p['sha256'].lower()}
     try:
-        report_progress(progress,'download','Завантажую інсталятор…')
-        actual=fetch_to_file(p['url'],temp)
-    except subprocess.CalledProcessError as e:
-        temp.unlink(missing_ok=True)
-        raise ValueError('Не вдалося завантажити файл через curl.') from e
-    except Exception:
-        temp.unlink(missing_ok=True); raise
+        previous=json.loads(metadata.read_text()) if metadata.exists() else None
+    except (OSError,json.JSONDecodeError):
+        previous=None
+    if previous!=expected:
+        partial.unlink(missing_ok=True)
+        metadata.unlink(missing_ok=True)
+    metadata.write_text(json.dumps(expected))
+    partial.touch(exist_ok=True)
+    try:
+        if partial.stat().st_size and hash_file(partial).lower()==expected['sha256']:
+            partial.replace(target)
+            metadata.unlink(missing_ok=True)
+            report_progress(progress,'verified','Знайдено завершене завантаження; SHA-256 перевірено.')
+            return target
+        initial_size=partial.stat().st_size
+        download_resumable(p['url'],partial,headers,progress,initial_size)
+        report_progress(progress,'verify','Перевіряю SHA-256…')
+        actual=hash_file(partial)
+    finally:
+        headers.unlink(missing_ok=True)
     if actual.lower()!=p['sha256'].lower():
-        temp.unlink(missing_ok=True)
+        partial.unlink(missing_ok=True)
+        metadata.unlink(missing_ok=True)
         raise ValueError(f"SHA-256 не збігається; файл відхилено. Очікувалось: {p['sha256'].lower()}, отримано: {actual}. Перерахуй SHA-256 і перевір, що посилання веде на незмінний файл.")
     report_progress(progress,'verified','Файл перевірено. Готую встановлення…')
-    temp.replace(target); return target
+    partial.replace(target)
+    metadata.unlink(missing_ok=True)
+    return target
 def choose_app_location():
     print('Куди встановлювати програму?')
     print('  1. ~/Applications')
@@ -167,6 +279,9 @@ def install(pid, location=None, progress=None):
     pid=resolve_pid(pid)
     p=next((x for x in cat() if x['id']==pid),None)
     if not p: raise ValueError('Пакет не знайдено.')
+    if location is None:
+        existing=next((x for x in ins() if x.get('id')==pid),None)
+        location=Path(existing['path']).parent if existing and existing.get('path') else None
     target_location=normalize_install_location(location)
     f=download(p,progress)
     target_location.mkdir(parents=True,exist_ok=True)
@@ -261,6 +376,69 @@ def package_info(pid):
     installed=next((x for x in ins() if x['id']==pid),None)
     return {**p,'installed':bool(installed),'installed_version':installed.get('version') if installed else None}
 
+def app_security(path):
+    if sys.platform!='darwin':
+        return {'signed':None,'notarized':None,'message':'Перевірка підпису доступна лише на macOS.'}
+    signature=subprocess.run(['codesign','--verify','--deep','--strict',str(path)],capture_output=True,text=True)
+    assessment=subprocess.run(['spctl','--assess','--type','execute','--verbose=2',str(path)],capture_output=True,text=True)
+    details=(assessment.stderr or assessment.stdout).strip()
+    return {
+        'signed':signature.returncode==0,
+        'notarized':assessment.returncode==0 and 'Notarized Developer ID' in details,
+        'gatekeeper':assessment.returncode==0,
+        'message':details or (signature.stderr or signature.stdout).strip()
+    }
+
+def app_architectures(path):
+    if sys.platform!='darwin':
+        return []
+    try:
+        import plistlib
+        info=plistlib.loads((path/'Contents/Info.plist').read_bytes())
+        executable=info.get('CFBundleExecutable')
+        binary=path/'Contents'/'MacOS'/executable if executable else None
+        if not binary or not binary.is_file(): return []
+        result=subprocess.run(['lipo','-archs',str(binary)],capture_output=True,text=True,check=True)
+        return result.stdout.split()
+    except (OSError,ValueError,TypeError,subprocess.CalledProcessError):
+        return []
+
+def launch_package(pid):
+    pid=resolve_pid(pid)
+    entry=next((x for x in ins() if x.get('id')==pid),None)
+    if not entry: raise ValueError('Програму ще не встановлено через Nazark.')
+    path=Path(entry['path']).resolve()
+    if not path.is_dir() or path.suffix!='.app':
+        raise ValueError('Зареєстрований шлях до програми більше не існує.')
+    if sys.platform!='darwin':
+        raise ValueError('Запуск програм підтримується лише на macOS.')
+    subprocess.run(['open',str(path)],check=True)
+    return {'message':f'Запускаю {entry["name"]}.'}
+
+def cache_entries():
+    if not D.exists(): return []
+    items=[]
+    for path in D.iterdir():
+        if path.is_file() and not path.name.endswith('.headers'):
+            items.append({'name':path.name,'path':str(path),'bytes':path.stat().st_size})
+    return items
+
+def cleanup_cache():
+    items=cache_entries()
+    removed=0
+    for item in items:
+        Path(item['path']).unlink(missing_ok=True)
+        removed+=item['bytes']
+    return {'files':len(items),'bytes':removed}
+
+def check_signature(pid):
+    pid=resolve_pid(pid)
+    entry=next((x for x in ins() if x.get('id')==pid),None)
+    if not entry: raise ValueError('Програму ще не встановлено через Nazark.')
+    path=Path(entry['path']).resolve()
+    if not path.is_dir() or path.suffix!='.app': raise ValueError('Встановлений .app не знайдено.')
+    return app_security(path)
+
 def update_catalog():
     source=os.environ.get(
         'NAZARK_CATALOG_URL',
@@ -279,15 +457,35 @@ def update_catalog():
         validate(p)
     write(C,packages)
     return {'message':f'Каталог оновлено: {len(packages)} пакетів.'}
+
 class Handler(BaseHTTPRequestHandler):
     def out(self,o,status=200):
         b=json.dumps(o,ensure_ascii=False).encode(); self.send_response(status); self.send_header('Content-Type','application/json; charset=utf-8'); self.send_header('Content-Length',str(len(b))); self.send_header('Cache-Control','no-store'); self.end_headers(); self.wfile.write(b)
     def do_GET(self):
         path=self.path.split('?')[0]
         if path=='/api/catalog': return self.out(cat())
-        if path=='/api/installed': return self.out(ins())
+        if path=='/api/installed':
+            if not is_admin(self): return self.out({'error':'Потрібна авторизація адміністратора.'},401)
+            packages={p.get('id'):p for p in cat()}
+            entries=[]
+            for entry in ins():
+                package=packages.get(entry.get('id'))
+                path=Path(entry['path']) if entry.get('path') else None
+                entries.append({**entry,'latest_version':package.get('version') if package else None,
+                                'outdated':is_outdated(entry,package) if package else False,
+                                'architectures':app_architectures(path) if path and path.is_dir() else []})
+            return self.out(entries)
+        if path=='/api/package':
+            query=parse_qs(urlparse(self.path).query)
+            try: return self.out(package_info(query.get('id',[''])[0]))
+            except ValueError as e: return self.out({'error':str(e)},404)
+        if path=='/api/cache':
+            if not is_admin(self): return self.out({'error':'Потрібна авторизація адміністратора.'},401)
+            return self.out(cache_entries())
         if path in ('/','/index.html'):
-            b=(H/'.nazark/web/index.html').read_bytes(); self.send_response(200); self.send_header('Content-Type','text/html; charset=utf-8'); self.send_header('Content-Length',str(len(b))); self.end_headers(); self.wfile.write(b); return
+            web_file=H/'.nazark/web/index.html'
+            if not web_file.exists(): return self.send_error(404)
+            b=web_file.read_bytes(); self.send_response(200); self.send_header('Content-Type','text/html; charset=utf-8'); self.send_header('Content-Length',str(len(b))); self.end_headers(); self.wfile.write(b); return
         self.send_error(404)
     def do_POST(self):
         try:
@@ -315,6 +513,15 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/remove':
                 if not is_admin(self): return self.out({'error':'Потрібна авторизація адміністратора.'},401)
                 return self.out(remove(d.get('id','')))
+            if path=='/api/open':
+                if not is_admin(self): return self.out({'error':'Потрібна авторизація адміністратора.'},401)
+                return self.out(launch_package(d.get('id','')))
+            if path=='/api/signature':
+                if not is_admin(self): return self.out({'error':'Потрібна авторизація адміністратора.'},401)
+                return self.out(check_signature(d.get('id','')))
+            if path=='/api/cache/clean':
+                if not is_admin(self): return self.out({'error':'Потрібна авторизація адміністратора.'},401)
+                return self.out(cleanup_cache())
             if path=='/api/delete':
                 if not is_admin(self): return self.out({'error':'Потрібна авторизація адміністратора.'},401)
                 write(C,[x for x in cat() if x['id']!=d.get('id')]); return self.out({'ok':True})
@@ -377,6 +584,10 @@ def main():
             print('  nazark uninstall <назва|id> Видалити пакет')
             print('  nazark upgrade [назва|id]   Оновити пакет або всі встановлені')
             print('  nazark update               Оновити каталог')
+            print('  nazark outdated             Показати доступні оновлення')
+            print('  nazark open <назва|id>      Запустити встановлену програму')
+            print('  nazark signature <назва|id> Перевірити підпис і notarization')
+            print('  nazark cache [clean]        Показати або очистити кеш')
             print('  nazark list                 Показати встановлене')
             print('  nazark catalog              Показати весь каталог')
         elif command in ('web','serve'):
@@ -395,6 +606,21 @@ def main():
             print(f"Тип: {p['type']}")
             if p.get('description'): print(p['description'])
             print(f"Встановлено: {'так' if p['installed'] else 'ні'}")
+            for key,label in (('publisher','Видавець'),('website','Сайт'),('license','Ліцензія'),('category','Категорія'),('size_mb','Розмір')):
+                if p.get(key): print(f'{label}: {p[key]}')
+            print(f"Архітектури: {', '.join(p.get('supported_arches',[])) or 'не вказано'}")
+            supported=p.get('supported_arches',[])
+            if supported:
+                machine='arm64' if platform.machine() in ('arm64','aarch64') else 'x86_64' if platform.machine() in ('x86_64','AMD64') else platform.machine()
+                print(f"Цей Mac ({machine}): {'сумісний' if machine in supported else 'несумісний'}")
+            if p.get('screenshots'): print(f"Знімки екрана: {', '.join(p['screenshots'])}")
+            if p.get('website'): print(f"Сайт видавця: {p['website']}")
+            if p.get('github_release'): print(f"Джерело версій: GitHub {p['github_release']}")
+            if p.get('version_url'): print(f"Джерело версій: {p['version_url']}")
+            installed=next((x for x in ins() if x['id']==p['id']),None)
+            if installed:
+                arches=app_architectures(Path(installed['path']))
+                if arches: print(f"Архітектура встановленого застосунку: {', '.join(arches)}")
         elif command=='install':
             if len(args)<2: raise ValueError('Вкажи ID пакета: nazark install <id>')
             for pid in args[1:]: print(install(pid,progress=install_progress)['message'])
@@ -402,11 +628,41 @@ def main():
             if len(args)<2: raise ValueError('Вкажи ID пакета: nazark uninstall <id>')
             for pid in args[1:]: print(remove(pid)['message'])
         elif command=='upgrade':
-            ids=args[1:] or [x['id'] for x in ins()]
+            print(update_catalog()['message'])
+            if args[1:]:
+                ids=[resolve_pid(x) for x in args[1:]]
+            else:
+                available=outdated_packages()
+                ids=[x['id'] for x in available]
+                if available:
+                    for x in available:
+                        print(f"{x['name']}: {x['version']} → {x['latest_version']}")
             if not ids:
-                print('Немає встановлених пакетів для оновлення.')
+                print('Усі встановлені програми актуальні.')
             else:
                 for pid in ids: print(install(pid,progress=install_progress)['message'])
+        elif command=='outdated':
+            print(update_catalog()['message'])
+            available=outdated_packages()
+            print('\n'.join(f"{x['id']}: {x['version']} → {x['latest_version']}" for x in available) or 'Усі встановлені програми актуальні.')
+        elif command=='open':
+            if len(args)<2: raise ValueError('Вкажи програму: nazark open <id>')
+            print(launch_package(args[1])['message'])
+        elif command=='signature':
+            if len(args)<2: raise ValueError('Вкажи програму: nazark signature <id>')
+            status=check_signature(args[1])
+            print(f"Підпис дійсний: {'так' if status['signed'] else 'ні'}")
+            print(f"Gatekeeper: {'прийнято' if status['gatekeeper'] else 'відхилено'}")
+            print(f"Notarization: {'так' if status['notarized'] else 'не підтверджено'}")
+            if status.get('message'): print(status['message'])
+        elif command=='cache':
+            if len(args)>1 and args[1]=='clean':
+                result=cleanup_cache()
+                print(f"Видалено {result['files']} файлів, звільнено {format_bytes(result['bytes'])}.")
+            else:
+                items=cache_entries()
+                print('\n'.join(f"{x['name']} — {format_bytes(x['bytes'])}" for x in items) or 'Кеш порожній.')
+                print(f"Разом: {format_bytes(sum(x['bytes'] for x in items))}")
         elif command=='update':
             print(update_catalog()['message'])
         else:
@@ -424,7 +680,7 @@ def main():
             print('  nazark update               Оновити віддалений каталог')
             print('  nazark list                 Показати встановлене')
             print('  nazark catalog              Показати весь каталог')
-    except (ValueError, json.JSONDecodeError, OSError) as e:
+    except (DownloadCancelled,ValueError, json.JSONDecodeError, OSError,subprocess.CalledProcessError) as e:
         print(f'Помилка: {e}',file=sys.stderr)
         return 1
     return 0

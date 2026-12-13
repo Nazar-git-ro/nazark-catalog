@@ -1,6 +1,6 @@
 # Nazark Package Manager
 
-Personal custom software catalog for macOS. Uses only Python's standard library.
+Personal macOS app catalog with a CLI installer and public GitHub Pages catalog.
 
 ## Install
 Unzip the archive, then in Terminal:
@@ -35,11 +35,12 @@ source ~/.zshrc
 Run `nazark` to open http://127.0.0.1:8765. Stop it with Ctrl+C.
 
 ## Features
-- Manage your own catalog in the browser.
-- HTTPS downloads with required SHA-256 verification.
-- ZIP and DMG files are SHA-256 verified; a matching `.app` bundle is installed automatically.
-- PKG files are not run by Nazark; they are only downloaded and verified.
-- CLI commands similar to a package manager: search, install, uninstall, upgrade, update, info, list and catalog.
+- SHA-256 verified DMG/ZIP installs, resumable downloads, transfer rate/ETA and Ctrl+C cancellation.
+- Atomic app replacement with rollback; refuses to overwrite apps it does not manage.
+- `nazark outdated` and `nazark upgrade` update all packages with a newer catalog version.
+- `nazark open`, `nazark signature`, and `nazark cache` commands.
+- Package categories, detail pages, publisher links, license, screenshots, size, and architecture metadata.
+- Scheduled metadata refresh and a read-only public catalog on GitHub Pages.
 
 ## CLI
 
@@ -49,6 +50,11 @@ nazark search firefox
 nazark info firefox
 nazark install firefox
 nazark upgrade firefox
+nazark outdated
+nazark open firefox
+nazark signature firefox
+nazark cache
+nazark cache clean
 nazark uninstall firefox
 nazark list
 nazark catalog
@@ -58,7 +64,7 @@ nazark help
 
 ## Веб-доступ і адміністратор
 
-Сервер за замовчуванням доступний усім пристроям у локальній мережі. Гість може переглядати каталог і встановлювати програми.
+Сервер за замовчуванням доступний усім пристроям у локальній мережі. Гість може переглядати каталог і копіювати команду встановлення для Terminal; сайт не встановлює програми.
 Додавати, змінювати, видаляти записи та видаляти встановлені програми може тільки адміністратор.
 
 При першому запуску в терміналі з'являється секретний адмін-пароль. Його також можна змінити змінною:
@@ -67,8 +73,8 @@ nazark help
 NAZARK_ADMIN_PASSWORD="мій-секретний-пароль" nazark
 ```
 
-У веб-каталозі показуються команда встановлення Nazark і команда `nazark <id>` для кожного пакета з кнопкою копіювання. Встановлення запускається на власному комп'ютері користувача з термінала.
-У терміналі можна вибрати `~/Applications` або `/Applications`. Наявна версія `.app` зберігається до успішної заміни; якщо заміна не вдається, Nazark намагається відновити її. CLI показує етапи встановлення.
+У веб-каталозі показуються команда `nazark <id>` та детальна сторінка пакета. Публічний GitHub Pages каталог доступний лише для читання; адміністрування й розрахунок SHA-256 залишаються в локальному сайті.
+У терміналі можна вибрати `~/Applications` або `/Applications`. Наявна версія `.app` зберігається до успішної заміни; якщо заміна не вдається, Nazark відновлює попередню. Натисни `Ctrl+C`, щоб скасувати завантаження; повторна команда продовжить його.
 
 DMG-файли автоматично монтуються. Nazark ігнорує вкладені helper `.app`, а якщо в образі є кілька верхньорівневих програм — намагається вибрати ту, що відповідає назві пакета. Встановлювач відхиляє невідомі папки призначення та не замінює наявну програму, якою Nazark не керує.
 
@@ -78,6 +84,20 @@ DMG-файли автоматично монтуються. Nazark ігнору�
 export NAZARK_CATALOG_URL="https://example.com/nazark-catalog.json"
 nazark update
 ```
+
+### Automatic versions
+
+Add either `version_url` (HTTPS JSON containing `version`, `url`, `sha256`, optional `size_mb`) or `github_release` plus `github_asset_pattern` to a package entry. The scheduled GitHub Actions workflow refreshes these entries every six hours, commits catalog changes, and deploys the updated Pages site.
+
+Enable Pages once for this repository:
+
+```bash
+gh api --method POST repos/Nazar-git-ro/nazark-catalog/pages -f build_type=workflow
+```
+
+The Pages catalog is read-only. Catalog editing and checksum calculation remain in the local Nazark admin site.
+
+Apple signing and notarization checks use macOS `codesign` and Gatekeeper (`spctl`). An architecture marked as supported in catalog metadata is publisher-provided; `nazark info` also reports the installed app binary architecture when detectable.
 
 Use official publisher URLs and checksums. A checksum confirms file integrity against the value you entered; it does not establish publisher trust. Nazark never disables Gatekeeper or runs PKG installers. The web server listens on the local network; do not expose it directly to the public internet.
 
