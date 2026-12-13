@@ -101,7 +101,7 @@ By default, sync publishes to `Nazar-git-ro/nazark-catalog`. Set `NAZARK_GITHUB_
 
 ### Automatic versions
 
-Add either `version_url` or `github_release` plus `github_asset_pattern` to a package entry. `version_url` can return `version` or `productVersion`; checksums may be in `sha256` or `sha256hash`, and Google Chrome's Version History response is also supported. For downloads that do not publish a checksum, `sha256_from_download: true` calculates SHA-256 from the official HTTPS download only when the version or URL changes. A metadata API may be used to find the latest release, but package download URLs should remain on the publisher's site. The scheduled GitHub Actions workflow refreshes these entries every six hours, commits catalog changes, and deploys the updated Pages site.
+Add either `version_url` or `github_release` plus `github_asset_pattern` to a package entry. `version_url` can return `version`, `productVersion`, or Mozilla's `LATEST_FIREFOX_VERSION`; checksums may be in `sha256` or `sha256hash`, and Google Chrome's Version History response is also supported. For downloads that do not publish a checksum, `sha256_from_download: true` calculates SHA-256 from the official HTTPS download only when the version or URL changes. A metadata API may be used to find the latest release, but package download URLs should remain on the publisher's site. The scheduled GitHub Actions workflow refreshes these entries every six hours, commits catalog changes, and deploys the updated Pages site.
 
 Enable Pages once for this repository:
 

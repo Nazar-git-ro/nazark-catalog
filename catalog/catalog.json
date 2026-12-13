@@ -4,20 +4,25 @@
     "name": "Firefox",
     "version": "162.0",
     "type": "dmg",
-    "url": "https://cdn.stubdownloader.services.mozilla.com/builds/firefox-latest-ssl/uk/osx/bb7ce43b8c7cb97ff3e1b521d4ddf2d046fea1ff01abe82064a2672ef8f4feeb/Firefox%20162.0.dmg",
-    "sha256": "80635c89194a9d6faecb50710cf56148e69d4eae33fdb2f7c82fafa3c197628f",
-    "description": "Браузер від Mozilla",
+    "url": "https://download.mozilla.org/?product=firefox-latest-ssl&os=osx&lang=uk",
+    "sha256": "3ff3d1912850da217b62941e84bca9b77cbc2bcb290c6f54d0b2544d53d3d5d1",
+    "description": "Швидкий, надійний і приватний браузер Mozilla для macOS.",
     "category": "Браузер",
     "publisher": "Mozilla",
     "featured": true,
     "website": "https://www.firefox.com/uk/",
-    "license": "",
-    "size_mb": null,
-    "supported_arches": [],
-    "version_url": "",
-    "github_release": "",
-    "github_asset_pattern": "",
-    "screenshots": []
+    "license": "MPL-2.0",
+    "size_mb": 162.2,
+    "supported_arches": [
+      "arm64",
+      "x86_64"
+    ],
+    "version_url": "https://product-details.mozilla.org/1.0/firefox_versions.json",
+    "sha256_from_download": true,
+    "screenshots": [
+      "https://www.firefox.com/media/img/firefox/download/desktop/firefox-browser-light-600.771778187f82.png",
+      "https://www.firefox.com/media/img/firefox/download/desktop/block-mr1.aa105db19b63.jpg"
+    ]
   },
   {
     "id": "google-chrome",

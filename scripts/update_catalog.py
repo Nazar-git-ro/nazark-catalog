@@ -33,7 +33,11 @@ def fetch_json(url):
 
 
 def version_from_metadata(metadata):
-    version = metadata.get("productVersion") or metadata.get("version")
+    version = (
+        metadata.get("productVersion")
+        or metadata.get("LATEST_FIREFOX_VERSION")
+        or metadata.get("version")
+    )
     if version:
         return str(version).split(",", 1)[0].strip()
     releases = metadata.get("releases") or metadata.get("versions") or []

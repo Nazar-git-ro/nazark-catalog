@@ -187,6 +187,10 @@ class CatalogUpdateTests(unittest.TestCase):
             update_catalog.version_from_metadata({"version": "13.5.0,283726"}),
             "13.5.0",
         )
+        self.assertEqual(
+            update_catalog.version_from_metadata({"LATEST_FIREFOX_VERSION": "162.0"}),
+            "162.0",
+        )
 
     def test_update_script_refreshes_catalog_from_metadata_url(self):
         package = {
