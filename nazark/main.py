@@ -1,4 +1,5 @@
 import base64, json, os, sys, threading, webbrowser, hashlib, platform, re, secrets, shutil, socket, subprocess, tempfile, time, zipfile
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -603,6 +604,11 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/api/catalog':
                 if not is_admin(self): return self.out({'error':'Потрібна авторизація адміністратора.'},401)
                 validate(d)
+                previous=next((x for x in cat() if x.get('id')==d['id']),None)
+                if previous and previous.get('version')!=d.get('version'):
+                    d['version_updated_at']=datetime.now(timezone.utc).isoformat(timespec='seconds').replace('+00:00','Z')
+                elif previous and previous.get('version_updated_at'):
+                    d['version_updated_at']=previous['version_updated_at']
                 packages=[x for x in cat() if x['id']!=d['id']]
                 packages.append(d)
                 write(C,packages)

@@ -4,6 +4,7 @@ import base64
 import threading
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
@@ -19,6 +20,7 @@ class CatalogUpdateTests(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as temp:
             catalog_path = Path(temp) / "catalog.json"
+            catalog_path.write_text(json.dumps([{**package, "version": "0.9"}]))
             server = main.ThreadingHTTPServer(("127.0.0.1", 0), main.Handler)
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -49,7 +51,9 @@ class CatalogUpdateTests(unittest.TestCase):
                     self.assertEqual(response.status, 200)
                     self.assertIn("Синхронізовано", result["message"])
                     sync.assert_called_once_with()
-                    self.assertEqual(json.loads(catalog_path.read_text()), [package])
+                    saved = json.loads(catalog_path.read_text())[0]
+                    self.assertEqual(saved["version"], package["version"])
+                    datetime.fromisoformat(saved["version_updated_at"].replace("Z", "+00:00"))
                     connection.close()
             finally:
                 server.shutdown()
@@ -189,6 +193,7 @@ class CatalogUpdateTests(unittest.TestCase):
         self.assertEqual(updated["version"], "2.0")
         self.assertEqual(updated["url"], metadata["url"])
         self.assertEqual(updated["sha256"], "a" * 64)
+        datetime.fromisoformat(updated["version_updated_at"].replace("Z", "+00:00"))
 
 
 if __name__ == "__main__":

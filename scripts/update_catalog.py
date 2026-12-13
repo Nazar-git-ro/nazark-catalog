@@ -3,6 +3,7 @@ import json
 import fnmatch
 import re
 import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -71,8 +72,13 @@ def main():
         updates = {"version": version, "url": download_url, "sha256": checksum}
         if metadata.get("size_mb") is not None:
             updates["size_mb"] = metadata["size_mb"]
+        version_changed = package.get("version") != version
         if any(package.get(key) != value for key, value in updates.items()):
             package.update(updates)
+            if version_changed:
+                package["version_updated_at"] = (
+                    datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+                )
             changed.append(f"{package['id']} -> {version}")
     if changed:
         CATALOG.write_text(json.dumps(packages, indent=2, ensure_ascii=False) + "\n")

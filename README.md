@@ -41,6 +41,7 @@ Run `nazark` to open http://127.0.0.1:8765. Stop it with Ctrl+C.
 - `nazark sync` merges and publishes the local catalog; local admin saves and deletes sync automatically.
 - `nazark open`, `nazark signature`, and `nazark cache` commands.
 - Package categories, detail pages, publisher links, license, screenshots, size, and architecture metadata.
+- A public Pages site with Home, Catalog, Categories, Updates, Download, and About tabs; installed apps remain local-only.
 - Scheduled metadata refresh and a read-only public catalog on GitHub Pages.
 
 ## CLI
@@ -77,6 +78,7 @@ NAZARK_ADMIN_PASSWORD="мій-секретний-пароль" nazark
 ```
 
 У веб-каталозі показуються команда `nazark <id>` та детальна сторінка пакета. Публічний GitHub Pages каталог доступний лише для читання; адміністрування й розрахунок SHA-256 залишаються в локальному сайті.
+На GitHub Pages є окрема вкладка «Завантажити» з командою встановлення Nazark, але немає лічильника чи списку встановлених програм. Встановлені програми показуються тільки в локальному сайті.
 У терміналі можна вибрати `~/Applications` або `/Applications`. Наявна версія `.app` зберігається до успішної заміни; якщо заміна не вдається, Nazark відновлює попередню. Натисни `Ctrl+C`, щоб скасувати завантаження; повторна команда продовжить його.
 
 DMG-файли автоматично монтуються. Nazark ігнорує вкладені helper `.app`, а якщо в образі є кілька верхньорівневих програм — намагається вибрати ту, що відповідає назві пакета. Встановлювач відхиляє невідомі папки призначення та не замінює наявну програму, якою Nazark не керує.
