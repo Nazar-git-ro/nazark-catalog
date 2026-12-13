@@ -120,7 +120,7 @@
   {
     "id": "whatsapp",
     "name": "WhatsApp",
-    "version": "2.26.49.22",
+    "version": "26.49.22",
     "type": "zip-app",
     "url": "https://web.whatsapp.com/desktop/mac_native/release/?version=2.26.49.22&extension=zip&configuration=Release&branch=master&is_buck=true",
     "sha256": "727369b9efeb41e4cc2daed74ec54c15219e4b34503692386da5c63557b3118c",
@@ -133,7 +133,8 @@
     "supported_arches": [
       "arm64",
       "x86_64"
-    ]
+    ],
+    "version_updated_at": "2026-12-13T09:13:47Z"
   },
   {
     "id": "discord",
@@ -229,7 +230,7 @@
   {
     "id": "steam",
     "name": "Steam",
-    "version": "6.1,1791918634,984652b88a9737e3f4e77c656d9ffa67d5042c2c",
+    "version": "6.1",
     "type": "dmg",
     "url": "https://cdn.fastly.steamstatic.com/client/installer/steam.dmg",
     "sha256": "e1abfbaaa7be3e0f48a0e0d4c313233e05861b1d26af32830ddc838be88f2691",
@@ -244,6 +245,7 @@
     "supported_arches": [
       "arm64",
       "x86_64"
-    ]
+    ],
+    "version_updated_at": "2026-12-13T09:13:48Z"
   }
 ]
