@@ -122,10 +122,10 @@
   {
     "id": "whatsapp",
     "name": "WhatsApp",
-    "version": "26.49.22",
+    "version": "27.1.14",
     "type": "zip-app",
-    "url": "https://web.whatsapp.com/desktop/mac_native/release/?version=2.26.49.22&extension=zip&configuration=Release&branch=master&is_buck=true",
-    "sha256": "727369b9efeb41e4cc2daed74ec54c15219e4b34503692386da5c63557b3118c",
+    "url": "https://web.whatsapp.com/desktop/mac_native/release/?version=2.27.1.14&extension=zip&configuration=Release&branch=master&is_buck=true",
+    "sha256": "55f6b26a7b04caa2ee6fe33d9ac5c19734ab22fa4251132765d2957cfce6c3ec",
     "version_url": "https://formulae.brew.sh/api/cask/whatsapp.json",
     "publisher": "Meta",
     "website": "https://www.whatsapp.com/download",
@@ -136,15 +136,15 @@
       "arm64",
       "x86_64"
     ],
-    "version_updated_at": "2026-12-13T09:13:47Z"
+    "version_updated_at": "2026-12-15T02:07:06Z"
   },
   {
     "id": "discord",
     "name": "Discord",
-    "version": "0.0.427",
+    "version": "0.0.428",
     "type": "dmg",
-    "url": "https://stable.dl2.discordapp.net/distro/app/stable/osx/universal/0.0.427/Discord.dmg",
-    "sha256": "f1461087c93470f38c805d0c3c8af0398ab3f0320924d77b479ed3977239d706",
+    "url": "https://stable.dl2.discordapp.net/distro/app/stable/osx/universal/0.0.428/Discord.dmg",
+    "sha256": "92431823cde84657fbc8259e4c205b12473d72146134d00a06d111db5ad6cb0b",
     "version_url": "https://formulae.brew.sh/api/cask/discord.json",
     "publisher": "Discord",
     "website": "https://discord.com/download",
@@ -154,7 +154,8 @@
     "supported_arches": [
       "arm64",
       "x86_64"
-    ]
+    ],
+    "version_updated_at": "2026-12-15T02:07:06Z"
   },
   {
     "id": "google-drive",
