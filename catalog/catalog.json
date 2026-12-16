@@ -2,10 +2,10 @@
   {
     "id": "firefox",
     "name": "Firefox",
-    "version": "162.0",
+    "version": "162.0.1",
     "type": "dmg",
     "url": "https://download.mozilla.org/?product=firefox-latest-ssl&os=osx&lang=uk",
-    "sha256": "3ff3d1912850da217b62941e84bca9b77cbc2bcb290c6f54d0b2544d53d3d5d1",
+    "sha256": "c853df8953ecf04131087f4a7527a473846a4bedd9b6fa0be74c103a1a3219a7",
     "description": "Швидкий, надійний і приватний браузер Mozilla для macOS.",
     "category": "Браузери",
     "publisher": "Mozilla",
@@ -24,15 +24,16 @@
       "https://www.firefox.com/media/img/firefox/download/desktop/block-mr1.aa105db19b63.jpg"
     ],
     "github_release": "",
-    "github_asset_pattern": ""
+    "github_asset_pattern": "",
+    "version_updated_at": "2026-12-16T02:28:31Z"
   },
   {
     "id": "google-chrome",
     "name": "Google Chrome",
-    "version": "159.0.8154.59",
+    "version": "159.0.8154.108",
     "type": "dmg",
     "url": "https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg",
-    "sha256": "6a061f8d62883d5a57366fa40be27493c03d0060aa4bf0371f581a4c3cae135d",
+    "sha256": "345782104c1b9a06dc47c2d106850ad7b42e9ffe8575b99f0dd275ab21f7c0ae",
     "version_url": "https://versionhistory.googleapis.com/v1/chrome/platforms/mac/channels/stable/versions/all/releases?filter=endtime%3Dnone,fraction%3D1",
     "sha256_from_download": true,
     "publisher": "Google",
@@ -44,15 +45,16 @@
     "supported_arches": [
       "arm64",
       "x86_64"
-    ]
+    ],
+    "version_updated_at": "2026-12-16T02:28:32Z"
   },
   {
     "id": "visual-studio-code",
     "name": "Visual Studio Code",
-    "version": "1.150.0",
+    "version": "1.151.0",
     "type": "zip-app",
-    "url": "https://vscode.download.prss.microsoft.com/dbazure/download/stable/c1c08d4bc39acf595a956a93846b9cd257d466af/VSCode-darwin-universal.zip",
-    "sha256": "cce9f841141c6870cd4056dbc815efcbae706e0dde2c5ec799e369194f43a834",
+    "url": "https://vscode.download.prss.microsoft.com/dbazure/download/stable/b0a88f1ae0e77a6c2f8c67a67ff4f514ab307a97/VSCode-darwin-universal.zip",
+    "sha256": "51405fef3bb9514d6bac12d37e15a68052dbace290635beae7a800d06326605b",
     "version_url": "https://update.code.visualstudio.com/api/update/darwin-universal/stable/latest",
     "publisher": "Microsoft",
     "website": "https://code.visualstudio.com/",
@@ -62,7 +64,8 @@
     "supported_arches": [
       "arm64",
       "x86_64"
-    ]
+    ],
+    "version_updated_at": "2026-12-16T02:28:33Z"
   },
   {
     "id": "vlc",
@@ -180,10 +183,10 @@
   {
     "id": "dropbox",
     "name": "Dropbox",
-    "version": "282.4.9012",
+    "version": "283.4.6223",
     "type": "dmg",
-    "url": "https://edge.dropboxstatic.com/dbx-releng/client/Dropbox%20282.4.9012.arm64.dmg",
-    "sha256": "7451c8b0fdac728c7c6a4399003abdc061c5560dd0d9d2a127ca102fd45631d0",
+    "url": "https://edge.dropboxstatic.com/dbx-releng/client/Dropbox%20283.4.6223.arm64.dmg",
+    "sha256": "0cf3def12ebe934bf4e16381d3e90360a20c59fe2de5fc1498c16e028f59a2d8",
     "version_url": "https://formulae.brew.sh/api/cask/dropbox.json",
     "publisher": "Dropbox",
     "website": "https://www.dropbox.com/install",
@@ -192,7 +195,8 @@
     "license": "Власницька, безкоштовна",
     "supported_arches": [
       "arm64"
-    ]
+    ],
+    "version_updated_at": "2026-12-16T02:28:33Z"
   },
   {
     "id": "adobe-acrobat-reader",
@@ -215,10 +219,10 @@
   {
     "id": "canva",
     "name": "Canva",
-    "version": "1.129.0",
+    "version": "1.130.0",
     "type": "dmg",
-    "url": "https://desktop-release.canva.com/Canva-1.129.0-universal.dmg",
-    "sha256": "2f2aa0b64d8ca7e3ca4851f10d70f147a453704748ddd6b4ad087dc1cd6a529a",
+    "url": "https://desktop-release.canva.com/Canva-1.130.0-universal.dmg",
+    "sha256": "b2e04598ca333c22f1274861e31686e1e56ba0de3ba5f90ba77f1074cfaf8ec2",
     "version_url": "https://formulae.brew.sh/api/cask/canva.json",
     "publisher": "Canva",
     "website": "https://www.canva.com/download/mac/",
@@ -228,7 +232,8 @@
     "supported_arches": [
       "arm64",
       "x86_64"
-    ]
+    ],
+    "version_updated_at": "2026-12-16T02:28:33Z"
   },
   {
     "id": "steam",
