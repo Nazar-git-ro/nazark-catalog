@@ -125,10 +125,10 @@
   {
     "id": "whatsapp",
     "name": "WhatsApp",
-    "version": "27.1.14",
+    "version": "27.1.19",
     "type": "zip-app",
-    "url": "https://web.whatsapp.com/desktop/mac_native/release/?version=2.27.1.14&extension=zip&configuration=Release&branch=master&is_buck=true",
-    "sha256": "55f6b26a7b04caa2ee6fe33d9ac5c19734ab22fa4251132765d2957cfce6c3ec",
+    "url": "https://web.whatsapp.com/desktop/mac_native/release/?version=2.27.1.19&extension=zip&configuration=Release&branch=master&is_buck=true",
+    "sha256": "d2d84d471009d766f9328c9bea77af9822a93240f74c9d721afc400a088c1f25",
     "version_url": "https://formulae.brew.sh/api/cask/whatsapp.json",
     "publisher": "Meta",
     "website": "https://www.whatsapp.com/download",
@@ -139,7 +139,7 @@
       "arm64",
       "x86_64"
     ],
-    "version_updated_at": "2026-12-15T02:07:06Z"
+    "version_updated_at": "2026-12-16T17:23:38Z"
   },
   {
     "id": "discord",
