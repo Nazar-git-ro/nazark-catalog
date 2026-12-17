@@ -30,10 +30,10 @@
   {
     "id": "google-chrome",
     "name": "Google Chrome",
-    "version": "159.0.8154.108",
+    "version": "159.0.8154.113",
     "type": "dmg",
     "url": "https://dl.google.com/chrome/mac/universal/stable/GGRO/googlechrome.dmg",
-    "sha256": "345782104c1b9a06dc47c2d106850ad7b42e9ffe8575b99f0dd275ab21f7c0ae",
+    "sha256": "670a56bce0c974532c5f4e73052cf2bfe966568c0c9b9f6e632434c4ff61feb8",
     "version_url": "https://versionhistory.googleapis.com/v1/chrome/platforms/mac/channels/stable/versions/all/releases?filter=endtime%3Dnone,fraction%3D1",
     "sha256_from_download": true,
     "publisher": "Google",
@@ -46,7 +46,7 @@
       "arm64",
       "x86_64"
     ],
-    "version_updated_at": "2026-12-16T02:28:32Z"
+    "version_updated_at": "2026-12-17T22:14:05Z"
   },
   {
     "id": "visual-studio-code",
