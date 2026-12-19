@@ -51,10 +51,10 @@
   {
     "id": "visual-studio-code",
     "name": "Visual Studio Code",
-    "version": "1.151.0",
+    "version": "1.151.1",
     "type": "zip-app",
-    "url": "https://vscode.download.prss.microsoft.com/dbazure/download/stable/b0a88f1ae0e77a6c2f8c67a67ff4f514ab307a97/VSCode-darwin-universal.zip",
-    "sha256": "51405fef3bb9514d6bac12d37e15a68052dbace290635beae7a800d06326605b",
+    "url": "https://vscode.download.prss.microsoft.com/dbazure/download/stable/5333c1dd678257d8b3d71cbd683e0923ad2d3d0d/VSCode-darwin-universal.zip",
+    "sha256": "c8e6fdcaa93db25b2259119b5ef99729a701285671d6b848c7ab34745aa21bf1",
     "version_url": "https://update.code.visualstudio.com/api/update/darwin-universal/stable/latest",
     "publisher": "Microsoft",
     "website": "https://code.visualstudio.com/",
@@ -65,7 +65,7 @@
       "arm64",
       "x86_64"
     ],
-    "version_updated_at": "2026-12-16T02:28:33Z"
+    "version_updated_at": "2026-12-19T05:25:57Z"
   },
   {
     "id": "vlc",
