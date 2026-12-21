@@ -2,10 +2,10 @@
   {
     "id": "firefox",
     "name": "Firefox",
-    "version": "162.0.1",
+    "version": "162.0.2",
     "type": "dmg",
     "url": "https://download.mozilla.org/?product=firefox-latest-ssl&os=osx&lang=uk",
-    "sha256": "c853df8953ecf04131087f4a7527a473846a4bedd9b6fa0be74c103a1a3219a7",
+    "sha256": "be69eb097fc36463c6043b814bff274340671f5b790b1ff3caf50a23da1e8775",
     "description": "Швидкий, надійний і приватний браузер Mozilla для macOS.",
     "category": "Браузери",
     "publisher": "Mozilla",
@@ -25,7 +25,7 @@
     ],
     "github_release": "",
     "github_asset_pattern": "",
-    "version_updated_at": "2026-12-16T02:28:31Z"
+    "version_updated_at": "2026-12-21T15:43:48Z"
   },
   {
     "id": "google-chrome",
