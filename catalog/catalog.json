@@ -220,10 +220,10 @@
   {
     "id": "canva",
     "name": "Canva",
-    "version": "1.130.0",
+    "version": "1.130.1",
     "type": "dmg",
-    "url": "https://desktop-release.canva.com/Canva-1.130.0-universal.dmg",
-    "sha256": "b2e04598ca333c22f1274861e31686e1e56ba0de3ba5f90ba77f1074cfaf8ec2",
+    "url": "https://desktop-release.canva.com/Canva-1.130.1-universal.dmg",
+    "sha256": "7ac5cda81aed3620b2d268be615fa36e746b93b1d69f62838a2b6024cdbcf780",
     "version_url": "https://formulae.brew.sh/api/cask/canva.json",
     "publisher": "Canva",
     "website": "https://www.canva.com/download/mac/",
@@ -234,7 +234,7 @@
       "arm64",
       "x86_64"
     ],
-    "version_updated_at": "2026-12-16T02:28:33Z"
+    "version_updated_at": "2026-12-22T14:18:45Z"
   },
   {
     "id": "steam",
